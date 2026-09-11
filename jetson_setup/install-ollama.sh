@@ -25,4 +25,3 @@ echo "SERVICE"
 systemctl --no-pager --full status ollama.service | sed -n '1,18p'
 echo "API"
 curl -fsS --max-time 10 http://127.0.0.1:11434/api/version
-
