@@ -114,6 +114,50 @@ El gateway de OpenClaw se ejecuta como servicio de usuario y usa solamente la
 API local de Ollama. La prueba sin Internet está en
 `jetson_setup/test-openclaw-offline.sh`.
 
+## Voz local
+
+El servicio arranca automáticamente y no requiere Internet:
+
+```bash
+systemctl status pap-voice.service
+sudo journalctl -u pap-voice.service -f
+```
+
+Instalación reproducible (requiere Internet únicamente para descargar Vosk la
+primera vez):
+
+```bash
+sudo ./jetson_setup/pap_voice/install-pap-voice.sh
+openclaw config set tools.alsoAllow '["exec"]' --strict-json
+openclaw approvals allowlist add --agent main --gateway /usr/local/bin/jetautoctl
+systemctl --user restart openclaw-gateway.service
+sudo systemctl start pap-voice.service
+```
+
+Di “Hola robot, qué ves”. También puedes decir “Hola robot”, esperar “Te
+escucho” y formular una pregunta. `alto` o `detente` ejecutan el paro directo.
+Las órdenes de movimiento exigen LiDAR, odometría y un armado manual previo.
+
+## Telegram
+
+Telegram sí necesita que la Jetson tenga salida a Internet. Crea un bot con
+`@BotFather` y `/newbot`; después, en la Jetson, ejecuta:
+
+```bash
+bash ~/configure-telegram.sh
+```
+
+El instalador guarda el token en un archivo local con permisos `0600`, activa
+long polling y mantiene la política privada en `pairing`. Tras enviar un mensaje
+al bot:
+
+```bash
+openclaw pairing list telegram
+openclaw pairing approve telegram CODIGO
+```
+
+El token no debe compartirse en capturas ni almacenarse en Git.
+
 ## Batería
 
 La última lectura observada fue `9537`, interpretada provisionalmente como

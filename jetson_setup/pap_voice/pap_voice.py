@@ -1,0 +1,386 @@
+#!/usr/bin/env python3
+"""Asistente de voz local en español para el JetAuto PAP."""
+
+import argparse
+import json
+import logging
+import os
+import queue
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+import unicodedata
+
+from vosk import KaldiRecognizer, Model, SetLogLevel
+
+
+RATE = 16000
+MODEL_PATH = os.environ.get(
+    "PAP_VOSK_MODEL",
+    "/home/ulisex/.local/share/pap-voice/models/vosk-model-small-es-0.42",
+)
+MIC_DEVICE = os.environ.get("PAP_MIC_DEVICE", "plughw:CARD=XFMDPV0018,DEV=0")
+SPEAKER_DEVICE = os.environ.get("PAP_SPEAKER_DEVICE", "plughw:CARD=Device,DEV=0")
+OPENCLAW_BIN = os.environ.get(
+    "PAP_OPENCLAW_BIN",
+    "/home/ulisex/.nvm/versions/node/v22.23.2/bin/openclaw",
+)
+WAKE_PHRASES = ("hola robot", "oye robot", "hey robot")
+STOP_PHRASES = ("alto", "detente", "emergencia", "para robot", "parate robot")
+LISTEN_WINDOW_SECONDS = 9.0
+MAX_SPOKEN_CHARS = 650
+NUMBER_WORDS = {
+    "un": 1, "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4,
+    "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9,
+    "diez": 10, "quince": 15, "veinte": 20, "treinta": 30,
+    "cuarenta": 40, "cuarenta y cinco": 45, "sesenta": 60,
+    "noventa": 90, "ciento ochenta": 180, "trescientos sesenta": 360,
+}
+CLASS_NAMES = {
+    "person": "persona", "backpack": "mochila", "tv": "pantalla",
+    "chair": "silla", "bottle": "botella", "cup": "taza",
+    "laptop": "computadora portátil", "cell phone": "teléfono",
+    "book": "libro", "clock": "reloj", "dog": "perro", "cat": "gato",
+}
+
+
+def normalize(text):
+    text = unicodedata.normalize("NFKD", text.lower())
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9 ]+", " ", text).strip()
+
+
+def contains_phrase(text, phrases):
+    padded = " " + normalize(text) + " "
+    return any(" " + phrase + " " in padded for phrase in phrases)
+
+
+def clean_for_speech(text):
+    text = re.sub(r"```.*?```", " ", text, flags=re.S)
+    text = re.sub(r"[`*_#>|]", "", text)
+    text = re.sub(r"https?://\S+", "enlace", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:MAX_SPOKEN_CHARS]
+
+
+class VoiceAssistant:
+    def __init__(self, model_path=MODEL_PATH):
+        SetLogLevel(-1)
+        self.model = Model(model_path)
+        self.commands = queue.Queue(maxsize=2)
+        self.stop_event = threading.Event()
+        self.speaking = threading.Event()
+        self.listen_until = 0.0
+        self.last_emergency = 0.0
+
+    def speak(self, text):
+        text = clean_for_speech(text)
+        if not text:
+            return
+        self.speaking.set()
+        try:
+            synth = subprocess.Popen(
+                ["/usr/bin/espeak-ng", "--stdout", "-v", "es-419", "-s", "155", text],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
+            player = subprocess.Popen(
+                ["/usr/bin/aplay", "-q", "-D", SPEAKER_DEVICE],
+                stdin=synth.stdout,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            synth.stdout.close()
+            player.wait(timeout=45)
+            synth.wait(timeout=5)
+        except Exception:
+            logging.exception("No se pudo reproducir la respuesta")
+        finally:
+            time.sleep(0.35)
+            self.speaking.clear()
+
+    def emergency_stop(self):
+        now = time.monotonic()
+        if now - self.last_emergency < 1.5:
+            return
+        self.last_emergency = now
+        logging.warning("Orden de paro verbal")
+        try:
+            subprocess.run(
+                ["/usr/local/bin/jetautoctl", "stop"],
+                timeout=5,
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        finally:
+            threading.Thread(target=self.speak, args=("Detenido.",), daemon=True).start()
+
+    def ask_openclaw(self, command):
+        prompt = (
+            "Responde en español de forma breve. La petición hablada del usuario es: "
+            + command
+        )
+        try:
+            proc = subprocess.run(
+                [
+                    OPENCLAW_BIN,
+                    "agent",
+                    "--agent",
+                    "main",
+                    "--session-id",
+                    "pap-voice",
+                    "--message",
+                    prompt,
+                    "--thinking",
+                    "off",
+                    "--timeout",
+                    "150",
+                    "--json",
+                ],
+                text=True,
+                capture_output=True,
+                timeout=165,
+                check=False,
+                env={**os.environ, "HOME": "/home/ulisex"},
+            )
+            raw = proc.stdout.strip()
+            start = raw.find("{")
+            data = json.loads(raw[start:])
+            payloads = data.get("result", {}).get("payloads", [])
+            answer = " ".join(item.get("text", "") for item in payloads).strip()
+            if not answer:
+                raise RuntimeError(proc.stderr.strip() or "respuesta vacía")
+            logging.info("Respuesta: %s", answer)
+            self.speak(answer)
+        except Exception:
+            logging.exception("Falló la consulta local a OpenClaw")
+            self.speak("No pude completar la petición. Sigo escuchando.")
+
+    def run_robot(self, *arguments):
+        proc = subprocess.run(
+            ["/usr/local/bin/jetautoctl", *map(str, arguments)],
+            text=True,
+            capture_output=True,
+            timeout=100,
+            check=False,
+        )
+        try:
+            return json.loads(proc.stdout)
+        except json.JSONDecodeError:
+            return {"ok": False, "error": proc.stderr.strip() or "respuesta inválida del robot"}
+
+    def number_near_unit(self, text, unit_pattern):
+        match = re.search(r"(-?\d+(?:[.,]\d+)?)\s*(?:" + unit_pattern + r")", text)
+        if match:
+            return float(match.group(1).replace(",", "."))
+        for word, value in sorted(NUMBER_WORDS.items(), key=lambda item: -len(item[0])):
+            if re.search(r"\b" + re.escape(word) + r"\s+(?:" + unit_pattern + r")", text):
+                return float(value)
+        return None
+
+    def describe_status(self, data):
+        if not data.get("ok"):
+            return "No pude consultar el estado: " + data.get("error", "error desconocido")
+        parts = ["El robot está " + ("armado" if data.get("armed") else "desarmado") + "."]
+        parts.append("La odometría está " + ("lista" if data.get("odom_ready") else "no disponible") + ".")
+        parts.append("El lidar está " + ("listo" if data.get("lidar_ready") else "apagado o no disponible") + ".")
+        parts.append("La cámara está " + ("lista" if data.get("camera_ready") else "no disponible") + ".")
+        return " ".join(parts)
+
+    def describe_vision(self, data):
+        if not data.get("ok"):
+            return "No pude consultar la cámara: " + data.get("error", "error desconocido")
+        objects = data.get("objects", [])
+        if not objects:
+            return "La cámara funciona, pero no detecté objetos conocidos en este momento."
+        descriptions = []
+        for item in objects[:6]:
+            name = CLASS_NAMES.get(item.get("class"), item.get("class", "objeto"))
+            distance = item.get("distance_m")
+            if distance is None:
+                descriptions.append(name)
+            else:
+                descriptions.append(f"{name} aproximadamente a {distance:.1f} metros")
+        return "Veo " + ", ".join(descriptions) + "."
+
+    def handle_robot_request(self, text):
+        """Devuelve True si la petición corresponde a hardware del robot."""
+        text = normalize(text)
+        if any(phrase in text for phrase in ("que ves", "que estas viendo", "mira alrededor", "ves algo")):
+            self.speak(self.describe_vision(self.run_robot("see")))
+            return True
+        if any(word in text for word in ("estado", "sensores", "bateria")):
+            self.speak(self.describe_status(self.run_robot("status")))
+            return True
+
+        distance = self.number_near_unit(text, r"m|metro|metros")
+        wants_move = any(word in text for word in ("avanza", "avanzar", "retrocede", "retroceder"))
+        if wants_move:
+            if distance is None:
+                self.speak("Indica la distancia en metros.")
+                return True
+            status = self.run_robot("status")
+            if not status.get("armed") or not status.get("lidar_ready") or not status.get("odom_ready"):
+                self.speak(self.describe_status(status) + " No puedo moverme hasta cumplir las condiciones de seguridad.")
+                return True
+            signed_distance = -abs(distance) if "retroced" in text else abs(distance)
+            if "regresa" in text or "regresar" in text or "mismo lugar" in text:
+                sequence = (("move", signed_distance), ("turn", 180), ("move", signed_distance), ("turn", 180))
+                for operation, value in sequence:
+                    result = self.run_robot(operation, value)
+                    if not result.get("ok"):
+                        self.speak("Interrumpí el recorrido: " + result.get("error", "falló un segmento"))
+                        return True
+                self.speak("Recorrido de ida y vuelta completado.")
+                return True
+            result = self.run_robot("move", signed_distance)
+            self.speak("Movimiento completado." if result.get("ok") else "No pude moverme: " + result.get("error", "error"))
+            return True
+
+        wants_turn = any(word in text for word in ("gira", "girar", "vuelta"))
+        if wants_turn:
+            degrees = self.number_near_unit(text, r"grado|grados")
+            if degrees is None and "media vuelta" in text:
+                degrees = 180.0
+            if degrees is None and "vuelta completa" in text:
+                degrees = 360.0
+            if degrees is None:
+                self.speak("Indica el giro en grados y la dirección.")
+                return True
+            degrees = -abs(degrees) if "derecha" in text else abs(degrees)
+            status = self.run_robot("status")
+            if not status.get("armed") or not status.get("lidar_ready") or not status.get("odom_ready"):
+                self.speak(self.describe_status(status) + " No puedo girar hasta cumplir las condiciones de seguridad.")
+                return True
+            result = self.run_robot("turn", degrees)
+            self.speak("Giro completado." if result.get("ok") else "No pude girar: " + result.get("error", "error"))
+            return True
+        return False
+
+    def worker(self):
+        while not self.stop_event.is_set():
+            try:
+                command = self.commands.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            try:
+                if not self.handle_robot_request(command):
+                    self.ask_openclaw(command)
+            finally:
+                self.commands.task_done()
+
+    def handle_text(self, text, partial=False):
+        normalized = normalize(text)
+        if not normalized:
+            return
+        if contains_phrase(normalized, STOP_PHRASES):
+            self.emergency_stop()
+            self.listen_until = 0.0
+            return
+        if partial or self.speaking.is_set():
+            return
+
+        for phrase in WAKE_PHRASES:
+            position = normalized.find(phrase)
+            if position >= 0:
+                command = normalized[position + len(phrase):].strip()
+                if command:
+                    self.enqueue(command)
+                else:
+                    self.listen_until = time.monotonic() + LISTEN_WINDOW_SECONDS
+                    threading.Thread(target=self.speak, args=("Te escucho.",), daemon=True).start()
+                return
+
+        if time.monotonic() < self.listen_until:
+            self.listen_until = 0.0
+            self.enqueue(normalized)
+
+    def enqueue(self, command):
+        logging.info("Petición reconocida: %s", command)
+        try:
+            self.commands.put_nowait(command)
+            threading.Thread(target=self.speak, args=("Entendido.",), daemon=True).start()
+        except queue.Full:
+            threading.Thread(
+                target=self.speak,
+                args=("Estoy procesando otra petición. Di alto si necesitas detenerme.",),
+                daemon=True,
+            ).start()
+
+    def run(self):
+        recognizer = KaldiRecognizer(self.model, RATE)
+        worker = threading.Thread(target=self.worker, daemon=True)
+        worker.start()
+        logging.info("Asistente listo; micrófono=%s", MIC_DEVICE)
+        while not self.stop_event.is_set():
+            capture = subprocess.Popen(
+                [
+                    "/usr/bin/arecord", "-q", "-D", MIC_DEVICE, "-t", "raw",
+                    "-f", "S16_LE", "-r", str(RATE), "-c", "1",
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            try:
+                while not self.stop_event.is_set():
+                    chunk = capture.stdout.read(4000)
+                    if not chunk:
+                        raise RuntimeError(capture.stderr.read().decode(errors="replace"))
+                    if self.speaking.is_set():
+                        recognizer.Reset()
+                        continue
+                    if recognizer.AcceptWaveform(chunk):
+                        self.handle_text(json.loads(recognizer.Result()).get("text", ""))
+                    else:
+                        self.handle_text(
+                            json.loads(recognizer.PartialResult()).get("partial", ""),
+                            partial=True,
+                        )
+            except Exception:
+                logging.exception("Captura de micrófono interrumpida; reintento")
+                time.sleep(2)
+            finally:
+                capture.terminate()
+                try:
+                    capture.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    capture.kill()
+
+
+def transcribe_file(path, model_path=MODEL_PATH):
+    recognizer = KaldiRecognizer(Model(model_path), RATE)
+    capture = subprocess.Popen(
+        ["/usr/bin/ffmpeg", "-loglevel", "error", "-i", path, "-f", "s16le", "-ac", "1", "-ar", str(RATE), "-"],
+        stdout=subprocess.PIPE,
+    )
+    while True:
+        data = capture.stdout.read(4000)
+        if not data:
+            break
+        recognizer.AcceptWaveform(data)
+    capture.wait()
+    return json.loads(recognizer.FinalResult()).get("text", "")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--transcribe", metavar="AUDIO")
+    args = parser.parse_args()
+    SetLogLevel(-1)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if args.transcribe:
+        print(transcribe_file(args.transcribe))
+        return 0
+    assistant = VoiceAssistant()
+    signal.signal(signal.SIGTERM, lambda *_: assistant.stop_event.set())
+    signal.signal(signal.SIGINT, lambda *_: assistant.stop_event.set())
+    assistant.run()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
