@@ -1,0 +1,21 @@
+.DS_Store
+**/__pycache__/
+*.py[cod]
+*.log
+tmp/
+
+# Credenciales y configuración privada
+.env
+.env.*
+!.env.example
+*token*
+*secret*
+*.pem
+*.key
+id_ed25519*
+telegram-config.json
+
+# Archivos generados por herramientas
+.pytest_cache/
+.mypy_cache/
+node_modules/

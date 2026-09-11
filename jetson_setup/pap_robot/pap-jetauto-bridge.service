@@ -1,0 +1,19 @@
+[Unit]
+Description=PAP safe local API for JetAuto
+After=pap-robot-core.service pap-yolo.service
+Requires=pap-robot-core.service
+PartOf=pap-robot-core.service
+
+[Service]
+Type=simple
+User=ubuntu
+Environment=HOME=/home/ubuntu
+Environment=ROS_DOMAIN_ID=0
+ExecStart=/bin/bash -lc 'source /opt/ros/humble/setup.bash; source /home/ubuntu/ros2_ws/install/setup.bash; exec /usr/bin/python3 /opt/pap-robot/jetauto_bridge.py'
+Restart=on-failure
+RestartSec=3
+KillMode=mixed
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

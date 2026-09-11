@@ -1,0 +1,19 @@
+#
+# Default PF configuration file with an isolated PAP Jetson anchor.
+# Apple anchors are preserved unchanged.
+#
+
+scrub-anchor "com.apple/*"
+
+nat-anchor "com.apple/*"
+nat-anchor "com.pap.jetson"
+
+rdr-anchor "com.apple/*"
+
+dummynet-anchor "com.apple/*"
+
+anchor "com.apple/*"
+anchor "com.pap.jetson"
+
+load anchor "com.apple" from "/etc/pf.anchors/com.apple"
+load anchor "com.pap.jetson" from "/etc/pf.anchors/com.pap.jetson"

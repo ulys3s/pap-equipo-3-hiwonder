@@ -1,0 +1,22 @@
+[Unit]
+Description=PAP JetAuto core (base, odometry, depth camera and lidar)
+After=NetworkManager.service time-sync.target
+Conflicts=start_app_node.service
+
+[Service]
+Type=simple
+User=ubuntu
+Environment=HOME=/home/ubuntu
+Environment=need_compile=False
+Environment=MACHINE_TYPE=JetAuto
+Environment=LIDAR_TYPE=A1
+Environment=DEPTH_CAMERA_TYPE=AstraProPlus
+Environment=ROS_DOMAIN_ID=0
+ExecStart=/bin/bash -lc 'source /opt/ros/humble/setup.bash; source /home/ubuntu/ros2_ws/install/setup.bash; source /home/ubuntu/third_party_ros2/third_party_ws/install/setup.bash; source /home/ubuntu/third_party_ros2/orbbec_ws/install/setup.bash; exec ros2 launch /opt/pap-robot/pap_robot_core.launch.py'
+Restart=on-failure
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

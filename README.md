@@ -1,0 +1,44 @@
+# PAP Equipo 3 — Navegación y percepción avanzada HiWonder
+
+Integración académica para un **HiWonder JetAuto** con NVIDIA Jetson Orin Nano
+8 GB, JetPack 6, Ubuntu 22.04 y ROS 2 Humble. El objetivo es controlar la base
+mecanum, utilizar LIDAR y cámara, ejecutar percepción local y recibir órdenes en
+español mediante OpenClaw y Ollama.
+
+## Estado actual
+
+- NAT manual de macOS hacia la Jetson por Ethernet: validado.
+- SSH por llave a `ulisex@10.42.0.2`: validado.
+- ROS 2, control de base, odometría y lectura de batería: validados.
+- LIDAR Slamtec A1: validado, aproximadamente 12.8 Hz cuando está encendido.
+- Ollama con aceleración CUDA y `qwen3:1.7b`: validado sin Internet.
+- OpenClaw `2026.3.24` usando Ollama local: validado sin Internet.
+- API local de control seguro: instalada; estado y paro validados.
+- YOLOv5 TensorRT incluido por HiWonder: carga correctamente.
+- Cámara Orbbec Astra Pro Plus: en diagnóstico; la interfaz RGB UVC requiere el
+  ajuste preparado en esta rama.
+- Voz en español, skill definitivo de OpenClaw, SLAM y Telegram: pendientes.
+
+El servicio original de HiWonder **no fue eliminado**. Se conserva como
+`start_app_node.service` y puede restaurarse en cualquier momento.
+
+## Estructura
+
+- `mac_nat/`: NAT con PF para compartir el Wi-Fi 802.1X de la Mac por Ethernet.
+- `jetson_setup/`: diagnóstico e instalación de Ollama/OpenClaw.
+- `jetson_setup/pap_robot/`: arranque ROS mínimo, YOLO y API segura del robot.
+- `output/docx/`: cronograma PAP del equipo.
+- `docs/`: instalación, seguridad y bitácora técnica.
+
+## Seguridad de movimiento
+
+La API escucha exclusivamente en `127.0.0.1:8765`. Observar y detener siempre
+está permitido; avanzar o girar exige armar manualmente el robot desde una
+terminal interactiva. Cada avance está limitado a 2 m y se cancela si falta
+LIDAR, odometría o tiempo de ejecución.
+
+No se deben realizar pruebas de movimiento con el robot elevado, con batería
+baja o sin un área despejada y una persona junto al interruptor físico.
+
+Consulta [Instalación y operación](docs/INSTALACION.md) y
+[Estado técnico](docs/ESTADO.md) antes de trabajar en la Jetson.

@@ -1,0 +1,38 @@
+#!/bin/zsh
+set -eu
+
+WAN_IF="en0"
+LAN_IF="en17"
+MAC_LAN_IP="10.42.0.1"
+MAC_LAN_MASK="255.255.255.0"
+PF_TOKEN_OUTPUT="/var/run/com.pap.jetson-pf-enable"
+
+if [[ "$(/usr/bin/id -u)" -ne 0 ]]; then
+  /bin/echo "This helper must run as root." >&2
+  exit 1
+fi
+
+if ! /sbin/ifconfig "$WAN_IF" >/dev/null 2>&1; then
+  /bin/echo "Missing Wi-Fi interface $WAN_IF." >&2
+  exit 1
+fi
+
+if ! /sbin/ifconfig "$LAN_IF" >/dev/null 2>&1; then
+  /bin/echo "Missing USB Ethernet interface $LAN_IF." >&2
+  exit 1
+fi
+
+DEFAULT_IF="$(/sbin/route -n get default 2>/dev/null | /usr/bin/awk '/interface:/{print $2; exit}')"
+if [[ "$DEFAULT_IF" != "$WAN_IF" ]]; then
+  /bin/echo "Refusing to start NAT: default route is $DEFAULT_IF, expected $WAN_IF." >&2
+  exit 1
+fi
+
+/usr/sbin/ipconfig set "$LAN_IF" MANUAL "$MAC_LAN_IP" "$MAC_LAN_MASK"
+/usr/sbin/sysctl net.inet.ip.forwarding=1
+/sbin/pfctl -nf /etc/pf.conf
+/sbin/pfctl -f /etc/pf.conf
+/sbin/pfctl -E > "$PF_TOKEN_OUTPUT" 2>&1
+
+/bin/echo "PAP Jetson NAT started: $LAN_IF=$MAC_LAN_IP/24 -> $WAN_IF"
+/bin/cat "$PF_TOKEN_OUTPUT"

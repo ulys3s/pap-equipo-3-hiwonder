@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Cliente local restringido para la API segura del JetAuto."""
+
+import argparse
+import json
+import sys
+import urllib.error
+import urllib.request
+
+
+BASE = "http://127.0.0.1:8765"
+
+
+def request(method, path, payload=None):
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(BASE + path, data=data, method=method)
+    req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=90) as response:
+            result = json.load(response)
+    except urllib.error.HTTPError as exc:
+        try:
+            result = json.load(exc)
+        except Exception:
+            result = {"ok": False, "error": str(exc)}
+    except Exception as exc:
+        result = {"ok": False, "error": str(exc)}
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result.get("ok") else 1
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Control seguro del JetAuto PAP")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("status")
+    sub.add_parser("see")
+    sub.add_parser("stop")
+    sub.add_parser("disarm")
+    move = sub.add_parser("move")
+    move.add_argument("meters", type=float)
+    turn = sub.add_parser("turn")
+    turn.add_argument("degrees", type=float)
+    arm = sub.add_parser("arm")
+    arm.add_argument("--seconds", type=int, default=120)
+    args = parser.parse_args()
+
+    if args.command == "status":
+        return request("GET", "/status")
+    if args.command == "see":
+        return request("GET", "/see")
+    if args.command == "stop":
+        return request("POST", "/stop", {})
+    if args.command == "disarm":
+        return request("POST", "/disarm", {})
+    if args.command == "move":
+        return request("POST", "/move", {"distance_m": args.meters})
+    if args.command == "turn":
+        return request("POST", "/turn", {"degrees": args.degrees})
+    if args.command == "arm":
+        if not sys.stdin.isatty():
+            print("Por seguridad, arm solo funciona desde una terminal interactiva.", file=sys.stderr)
+            return 2
+        phrase = input("Verifica piso libre y escribe ARMAR para habilitar movimiento: ")
+        if phrase != "ARMAR":
+            print("Cancelado.", file=sys.stderr)
+            return 2
+        return request("POST", "/arm", {"seconds": args.seconds})
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

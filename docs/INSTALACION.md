@@ -1,0 +1,121 @@
+# Instalación y operación
+
+## Topología de red usada
+
+| Equipo | Interfaz | Dirección |
+|---|---|---|
+| MacBook | Wi-Fi `en0` | Red universitaria 802.1X |
+| MacBook | USB Ethernet `en17` | `10.42.0.1/24` |
+| Jetson | Ethernet `eth0` | `10.42.0.2/24` |
+
+La puerta de enlace de la Jetson es `10.42.0.1`. El NAT manual de PF evita la
+limitación de la interfaz gráfica de macOS al compartir una conexión 802.1X.
+
+## NAT en macOS
+
+Verifica siempre que Wi-Fi y USB Ethernet continúen siendo `en0` y `en17`:
+
+```zsh
+networksetup -listallhardwareports
+route -n get default
+```
+
+Instalación inicial:
+
+```zsh
+sudo ./mac_nat/setup-mac-nat.sh
+```
+
+Después de reconectar el adaptador:
+
+```zsh
+networksetup -setmanual 'USB 10/100 LAN' 10.42.0.1 255.255.255.0
+sudo launchctl kickstart -k system/com.pap.jetson-nat
+```
+
+Desinstalación y restauración de PF:
+
+```zsh
+sudo ./mac_nat/uninstall-mac-nat.sh
+```
+
+## SSH
+
+```zsh
+ssh -i "$HOME/.ssh/id_ed25519_jetson_pap" \
+  -o IdentitiesOnly=yes ulisex@10.42.0.2
+```
+
+La llave privada nunca se almacena en este repositorio.
+
+## Configuración Ethernet de la Jetson
+
+```bash
+sudo nmcli connection add type ethernet ifname eth0 con-name mac-nat \
+  ipv4.method manual ipv4.addresses 10.42.0.2/24 \
+  ipv4.gateway 10.42.0.1 \
+  ipv4.dns "148.201.3.10 148.201.3.12 8.8.8.8 1.1.1.1" \
+  ipv6.method disabled connection.autoconnect yes
+sudo nmcli connection up mac-nat
+```
+
+La Jetson pierde la fecha al desconectarse completamente. Desde la Mac:
+
+```zsh
+scp -i "$HOME/.ssh/id_ed25519_jetson_pap" \
+  jetson_setup/configure-network-time.sh ulisex@10.42.0.2:/tmp/
+ssh -i "$HOME/.ssh/id_ed25519_jetson_pap" ulisex@10.42.0.2 \
+  "bash /tmp/configure-network-time.sh '$(date -u '+%Y-%m-%d %H:%M:%S')'"
+```
+
+## Modo PAP del robot
+
+En la Jetson, el instalador copia unidades systemd y conserva el software
+original de HiWonder:
+
+```bash
+sudo ./jetson_setup/pap_robot/install-pap-robot.sh
+```
+
+Comprobaciones sin movimiento:
+
+```bash
+systemctl is-active pap-robot-core pap-yolo pap-jetauto-bridge ollama
+systemctl --user is-active openclaw-gateway
+jetautoctl status
+jetautoctl stop
+```
+
+Para habilitar movimiento durante dos minutos, únicamente con el piso libre:
+
+```bash
+jetautoctl arm --seconds 120
+jetautoctl move 0.25
+jetautoctl turn 90
+jetautoctl disarm
+```
+
+Para restaurar el arranque completo de fábrica:
+
+```bash
+sudo /opt/pap-robot/restore-hiwonder-factory.sh
+```
+
+## Ollama y OpenClaw
+
+Modelo configurado:
+
+```bash
+ollama list
+ollama run qwen3:1.7b
+```
+
+El gateway de OpenClaw se ejecuta como servicio de usuario y usa solamente la
+API local de Ollama. La prueba sin Internet está en
+`jetson_setup/test-openclaw-offline.sh`.
+
+## Batería
+
+La última lectura observada fue `9537`, interpretada provisionalmente como
+9.537 V. No debe probarse movimiento hasta verificar el tipo de batería, su
+voltaje cargado y el umbral recomendado por HiWonder.
