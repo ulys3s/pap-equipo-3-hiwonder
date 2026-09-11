@@ -222,6 +222,18 @@ class VoiceAssistant:
         if any(word in text for word in ("estado", "sensores", "bateria")):
             self.speak(self.describe_status(self.run_robot("status")))
             return True
+        if "inspeccion" in text or "inspecciona" in text:
+            status = self.run_robot("status")
+            if not status.get("armed"):
+                self.speak("La inspección está bloqueada. Primero debes armarme presencialmente desde una terminal.")
+                return True
+            self.speak("Iniciaré una inspección local de trescientos sesenta grados. Puedes decir alto para cancelarla.")
+            result = self.run_robot("inspect-local")
+            if result.get("ok"):
+                self.speak("Inspección terminada y mapa guardado. Pídeme el archivo mediante Telegram.")
+            else:
+                self.speak("Interrumpí la inspección: " + result.get("error", "error desconocido"))
+            return True
         if "mapa" in text or "mapeo" in text:
             result = self.run_robot("map-save")
             if result.get("ok"):

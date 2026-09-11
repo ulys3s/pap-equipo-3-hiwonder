@@ -17,9 +17,9 @@ español mediante OpenClaw y Ollama.
 - YOLOv5 TensorRT incluido por HiWonder: carga correctamente.
 - Cámara Orbbec Astra Pro Plus RGB-D y YOLO: validados en un arranque en frío.
 - Voz en español: instalada con Vosk, eSpeak-NG y rutas deterministas seguras.
-- Telegram: bot privado activo con estado, batería, visión, mapa y paro deterministas.
-- SLAM: mapa generado y exportado a PNG/PGM/YAML; envío por Telegram validado.
-- Wi-Fi USB Edimax: controlador instalado; falta autenticar `wlan1` en ITESO.
+- Telegram: bot privado con estado, batería, visión, mapa, paro e inspección local.
+- SLAM: ZIP ROS completo y vista previa legible; corregida la deriva estática del EKF.
+- Wi-Fi USB Edimax: `wlan1` escanea ITESO Segura; falta ingresar credenciales 802.1X.
 - Recorrido completo del cuarto y pruebas físicas: pendientes.
 
 El servicio original de HiWonder **no fue eliminado**. Se conserva como
@@ -41,7 +41,9 @@ El servicio original de HiWonder **no fue eliminado**. Se conserva como
 La API escucha exclusivamente en `127.0.0.1:8765`. Observar y detener siempre
 está permitido; avanzar o girar exige armar manualmente el robot desde una
 terminal interactiva. Cada avance está limitado a 2 m y se cancela si falta
-LIDAR, odometría o tiempo de ejecución.
+LIDAR, odometría, batería suficiente o tiempo de ejecución. La inspección local
+de 360° requiere al menos 11.0 V y 40 cm libres alrededor; todavía no representa
+una exploración autónoma de todo el cuarto.
 
 No se deben realizar pruebas de movimiento con el robot elevado, con batería
 baja o sin un área despejada y una persona junto al interruptor físico.

@@ -9,7 +9,7 @@ Fecha de corte: 10 de septiembre de 2026.
 | Jetson | Orin Nano 8 GB, Ubuntu 22.04 arm64, JetPack 6 / L4T 36.3 |
 | ROS 2 | Humble instalado; paquetes de HiWonder conservados |
 | Base | `/controller/cmd_vel` disponible; solo se probó velocidad cero |
-| Odometría | `/odom` publica correctamente |
+| Odometría | `/odom` estable en reposo tras excluir la deriva de orientación de la IMU; archivo original respaldado |
 | LIDAR | Slamtec A1, `/scan_raw` a ~12.8 Hz con interruptor encendido |
 | Batería | `/ros_robot_controller/battery` disponible |
 | Ollama | v0.33.3, backend CUDA JetPack 6 |
@@ -18,9 +18,31 @@ Fecha de corte: 10 de septiembre de 2026.
 | YOLO | Motor `yolov5s.engine` COCO carga en TensorRT; incluye `backpack` |
 | Cámara | Orbbec RGB-D validada; RGB y profundidad publican correctamente |
 | Voz | Vosk español y eSpeak-NG instalados; servicio automático activo |
-| Wi-Fi USB | Edimax EW-7611ULB reconocido como RTL8723BU; módulo compilado para kernel Tegra |
-| SLAM | `slam_toolbox` activo; exportación PNG/PGM/YAML validada |
-| Telegram | Puente determinista privado activo; envío de mapa y batería validado |
+| Wi-Fi USB | Edimax EW-7611ULB reconocido como `wlan1`; escaneo de redes y detección de ITESO Segura validados |
+| SLAM | `slam_toolbox` activo; exportación ROS y vista previa legible dentro de un ZIP validadas |
+| Telegram | Puente privado activo; mapa, ZIP ROS, batería, visión, paro e inspección local implementados |
+
+## Corrección de odometría y SLAM
+
+El 10 de septiembre se observó que `/odom_raw` permanecía en 0° mientras
+`/odom` derivaba unos 80° con el robot inmóvil. El EKF fusionaba simultáneamente
+el yaw y la velocidad angular de una IMU sin referencia absoluta estable. La
+configuración PAP conserva la IMU para sus demás consumidores, pero el EKF usa
+la velocidad angular de la odometría de ruedas. Tras reiniciar ROS, `/odom`
+permaneció en 0.0° durante la prueba estática. La configuración original quedó
+como `ekf.yaml.factory-pap-backup`.
+
+## Inspección y archivos
+
+La orden `inspección` ejecuta una inspección **local** de cuatro orientaciones,
+vuelve al rumbo inicial, consulta YOLO y guarda el mapa. No equivale todavía a
+explorar autónomamente todo un cuarto. Exige armado presencial, LIDAR y
+odometría recientes, 40 cm libres alrededor y al menos 11.0 V. `/stop`, `alto`
+o `detente` pueden cancelarla.
+
+El mapa se entrega con una vista previa recortada y escalada sin interpolación.
+El ZIP contiene YAML, PGM, PNG original y la vista previa; el porcentaje de área
+observada se muestra para distinguir un mapa preliminar de uno utilizable.
 
 ## Batería
 
@@ -48,11 +70,12 @@ solo atiende preguntas conversacionales. Las palabras `alto`, `detente`,
 
 1. Validar una frase hablada por una persona y ajustar ganancia/umbral si hace falta.
 2. Validar `jetautoctl see` con una mochila real.
-3. Validar sectores frontal/trasero del LIDAR y umbral de paro.
+3. Con batería mayor a 11.0 V, validar 40 cm libres alrededor y un giro de 90°.
 4. Hacer pruebas físicas graduales: 0.25 m, 90°, 1 m y retorno.
-5. Recorrer el cuarto de forma supervisada para completar el mapa SLAM.
-6. Validar preguntas generales y movimiento seguro desde el chat de Telegram.
-7. Conectar `wlan1` a ITESO Segura con credenciales ingresadas localmente.
+5. Validar la inspección local de 360° y su ZIP desde Telegram.
+6. Recorrer el cuarto de forma supervisada para completar el mapa SLAM.
+7. Levantar y validar Nav2 antes de habilitar exploración autónoma del cuarto.
+8. Conectar `wlan1` a ITESO Segura con credenciales ingresadas localmente.
 
 ## Criterios de aceptación
 

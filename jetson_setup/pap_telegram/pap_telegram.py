@@ -157,14 +157,44 @@ class TelegramBot:
             if any(phrase in clean for phrase in ("que ves", "que estas viendo", "ves algo")):
                 self.send(chat_id, vision_text(robot_call("see")))
                 return
+            if "inspeccion" in clean or "inspecciona" in clean:
+                status = robot_call("status")
+                if not status.get("armed"):
+                    self.send(chat_id, "La inspección está bloqueada. Debes armar el robot presencialmente desde una terminal.")
+                    return
+                self.send(chat_id, "Inicio una inspección local de 360 grados. Puedes cancelarla con /stop.")
+                result = robot_call("inspect-local")
+                if not result.get("ok"):
+                    self.send(chat_id, "Inspección interrumpida: " + result.get("error", "error desconocido"))
+                    return
+                names = []
+                for observation in result.get("observations", []):
+                    for item in observation.get("objects", []):
+                        name = CLASS_NAMES.get(item.get("class"), item.get("class", "objeto"))
+                        if name not in names:
+                            names.append(name)
+                summary = "Inspección local terminada."
+                if names:
+                    summary += " Detecté: " + ", ".join(names[:10]) + "."
+                self.send(chat_id, summary)
+                self.send_file(chat_id, result["png"], method="sendPhoto", field="photo", caption="Mapa al finalizar la inspección")
+                self.send_file(chat_id, result["archive"], caption="Paquete ROS completo de la inspección.")
+                return
             if "mapa" in clean or "mapeo" in clean or clean == "/mapa":
                 self.send(chat_id, "Guardando el mapa SLAM actual…")
                 result = robot_call("map-save")
                 if not result.get("ok"):
                     self.send(chat_id, "No pude guardar el mapa: " + result.get("error", "error desconocido"))
                     return
-                self.send_file(chat_id, result["png"], method="sendPhoto", field="photo", caption="Mapa SLAM actual")
-                self.send_file(chat_id, result["yaml"], caption="Metadatos ROS del mapa")
+                caption = (
+                    f"Mapa SLAM actual: {result.get('width')}×{result.get('height')} celdas; "
+                    f"área observada {result.get('known_percent')} %."
+                )
+                self.send_file(chat_id, result["png"], method="sendPhoto", field="photo", caption=caption)
+                self.send_file(
+                    chat_id, result["archive"],
+                    caption="Paquete ROS completo: YAML, PGM, PNG original y vista previa.",
+                )
                 return
 
             distance = numeric_value(clean, r"m|metro|metros")

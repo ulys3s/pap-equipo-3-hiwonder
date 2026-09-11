@@ -6,6 +6,7 @@ import math
 import os
 import threading
 import time
+import zipfile
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -30,7 +31,10 @@ MAX_DISTANCE_M = 2.0
 MAX_TURN_DEG = 360.0
 ARM_MAX_SECONDS = 300
 STOP_DISTANCE_M = 0.45
+MIN_MOTION_BATTERY_MV = 10500
+MIN_INSPECTION_BATTERY_MV = 11000
 MAP_DIRECTORY = "/var/lib/pap-robot/maps"
+MAP_PREVIEW_MAX_PX = 1200
 
 
 def clamp(value, low, high):
@@ -205,6 +209,18 @@ class JetAutoBridge(Node):
         # hasta el alcance máximo, no pérdida del LIDAR.
         return min(values) if values else float(scan.range_max)
 
+    def _minimum_clearance(self):
+        with self.state_lock:
+            scan = self.scan
+            fresh = self._fresh(self.scan_time)
+        if scan is None or not fresh:
+            return None
+        values = [
+            value for value in scan.ranges
+            if math.isfinite(value) and scan.range_min < value <= scan.range_max
+        ]
+        return min(values) if values else float(scan.range_max)
+
     def status(self):
         with self.state_lock:
             odom = self.odom
@@ -220,6 +236,7 @@ class JetAutoBridge(Node):
                 "battery_raw": self.battery_mv,
                 "front_clearance_m": self._nearest(1),
                 "rear_clearance_m": self._nearest(-1),
+                "surround_clearance_m": self._minimum_clearance(),
                 "last_stop_reason": self.last_stop_reason,
             }
             if odom is not None:
@@ -239,6 +256,10 @@ class JetAutoBridge(Node):
                 raise RuntimeError("Odometría no disponible o antigua")
             if not self._fresh(self.scan_time):
                 raise RuntimeError("LIDAR no disponible o antiguo")
+            if self.battery_mv is None:
+                raise RuntimeError("Lectura de batería no disponible")
+            if self.battery_mv < MIN_MOTION_BATTERY_MV:
+                raise RuntimeError("Batería demasiado baja para movimiento seguro")
 
     def move(self, distance_m, speed_mps=0.10):
         distance_m = float(distance_m)
@@ -298,7 +319,8 @@ class JetAutoBridge(Node):
         target = math.radians(abs(degrees))
         with self.motion_lock:
             self._motion_precheck()
-            if min(filter(lambda v: v is not None, [self._nearest(1), self._nearest(-1)]), default=0) < 0.32:
+            clearance = self._minimum_clearance()
+            if clearance is None or clearance < 0.40:
                 raise RuntimeError("No hay espacio suficiente para girar")
             with self.state_lock:
                 motion_generation = self.stop_generation
@@ -362,6 +384,30 @@ class JetAutoBridge(Node):
             except Exception:
                 pass
 
+    def inspect_local(self):
+        """Observa cuatro orientaciones, vuelve al rumbo inicial y guarda el mapa.
+
+        Es una inspección alrededor del punto actual, no exploración autónoma del cuarto.
+        Requiere armado presencial y conserva todas las protecciones de ``turn``.
+        """
+        with self.state_lock:
+            battery_mv = self.battery_mv
+        if battery_mv is None or battery_mv < MIN_INSPECTION_BATTERY_MV:
+            raise RuntimeError("Se requieren al menos 11.0 V para iniciar la inspección")
+        self._motion_precheck()
+        observations = []
+        for heading in (0, 90, 180, 270):
+            try:
+                seen = self.see(5.0)
+                observations.append({"heading_deg": heading, "objects": seen.get("objects", [])})
+            except Exception as exc:
+                observations.append({"heading_deg": heading, "objects": [], "warning": str(exc)})
+            self.turn(90.0, speed_rps=0.25)
+        saved = self.save_map()
+        saved["inspection"] = "local_360"
+        saved["observations"] = observations
+        return saved
+
     def map_status(self):
         with self.state_lock:
             msg = self.map_msg
@@ -395,7 +441,8 @@ class JetAutoBridge(Node):
         image[(values >= 0) & (values < 25)] = 254
         image[values >= 65] = 0
         image = np.flipud(image)
-        if not cv2.imwrite(stem + ".png", image):
+        raw_png = stem + "_original.png"
+        if not cv2.imwrite(raw_png, image):
             raise RuntimeError("No se pudo escribir la imagen del mapa")
         if not cv2.imwrite(stem + ".pgm", image):
             raise RuntimeError("No se pudo escribir el mapa PGM")
@@ -408,7 +455,57 @@ class JetAutoBridge(Node):
             stream.write("resolution: %.9f\n" % msg.info.resolution)
             stream.write("origin: [%.9f, %.9f, %.9f]\n" % (origin.position.x, origin.position.y, yaw))
             stream.write("negate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.25\n")
-        return {"ok": True, "png": stem + ".png", "pgm": stem + ".pgm", "yaml": stem + ".yaml"}
+
+        # La imagen ROS suele ser muy pequeña y Telegram la interpola. Esta vista
+        # recorta únicamente márgenes desconocidos y escala con vecino más cercano,
+        # sin alterar ni inventar celdas del mapa.
+        known = image != 205
+        if np.any(known):
+            ys, xs = np.where(known)
+            margin = 12
+            x0, x1 = max(0, int(xs.min()) - margin), min(image.shape[1], int(xs.max()) + margin + 1)
+            y0, y1 = max(0, int(ys.min()) - margin), min(image.shape[0], int(ys.max()) + margin + 1)
+            crop = image[y0:y1, x0:x1]
+        else:
+            crop = image
+        scale = max(1, min(8, MAP_PREVIEW_MAX_PX // max(crop.shape)))
+        enlarged = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
+        preview = cv2.cvtColor(enlarged, cv2.COLOR_GRAY2BGR)
+        header_h = 88
+        canvas = np.full((preview.shape[0] + header_h, max(preview.shape[1], 640), 3), 245, dtype=np.uint8)
+        xoff = (canvas.shape[1] - preview.shape[1]) // 2
+        canvas[header_h:, xoff:xoff + preview.shape[1]] = preview
+        total = max(1, values.size)
+        known_pct = 100.0 * float(np.count_nonzero(values >= 0)) / total
+        title = "Mapa SLAM - vista previa"
+        detail = "Resolucion: %.2f m/celda | Area observada: %.1f%%" % (msg.info.resolution, known_pct)
+        cv2.putText(canvas, title, (18, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.72, (20, 20, 20), 2, cv2.LINE_AA)
+        cv2.putText(canvas, detail, (18, 61), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (45, 45, 45), 1, cv2.LINE_AA)
+        cv2.rectangle(canvas, (18, 70), (34, 82), (0, 0, 0), -1)
+        cv2.putText(canvas, "obstaculo", (40, 81), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (40, 40, 40), 1, cv2.LINE_AA)
+        cv2.rectangle(canvas, (135, 70), (151, 82), (254, 254, 254), -1)
+        cv2.putText(canvas, "libre", (157, 81), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (40, 40, 40), 1, cv2.LINE_AA)
+        cv2.rectangle(canvas, (225, 70), (241, 82), (205, 205, 205), -1)
+        cv2.putText(canvas, "desconocido", (247, 81), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (40, 40, 40), 1, cv2.LINE_AA)
+        preview_png = stem + "_vista.png"
+        if not cv2.imwrite(preview_png, canvas):
+            raise RuntimeError("No se pudo escribir la vista previa")
+
+        archive = stem + ".zip"
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+            for path in (stem + ".yaml", stem + ".pgm", raw_png, preview_png):
+                bundle.write(path, arcname=os.path.basename(path))
+        return {
+            "ok": True,
+            "png": preview_png,
+            "raw_png": raw_png,
+            "pgm": stem + ".pgm",
+            "yaml": stem + ".yaml",
+            "archive": archive,
+            "width": int(msg.info.width),
+            "height": int(msg.info.height),
+            "known_percent": round(known_pct, 1),
+        }
 
 
 BRIDGE = None
@@ -460,6 +557,8 @@ class ApiHandler(BaseHTTPRequestHandler):
                 result = BRIDGE.turn(body["degrees"], body.get("speed_rps", 0.35))
             elif self.path == "/map/save":
                 result = BRIDGE.save_map()
+            elif self.path == "/inspect/local":
+                result = BRIDGE.inspect_local()
             else:
                 self._send(404, {"ok": False, "error": "Ruta inexistente"})
                 return
