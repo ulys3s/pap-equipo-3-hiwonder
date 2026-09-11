@@ -12,6 +12,9 @@ Ejemplos:
 - “Hola robot, ¿qué ves?”
 - “Hola robot, toma una foto y envíala por Telegram.”
 - “Hola robot, envía el mapa SLAM por Telegram.”
+- “Hola robot, busca una mochila.”
+- “Hola robot, avanza hasta encontrar una mochila, máximo un metro.”
+- “Hola robot, haz un SLAM de la zona y envíalo por Telegram.”
 - “Hola robot, ¿cuál es el estado de tus sensores?”
 - “Hola robot” y, después de “Te escucho”, una pregunta general.
 - “Detente”.

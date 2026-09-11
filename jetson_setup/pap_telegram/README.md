@@ -14,6 +14,12 @@ Comandos de archivos:
 - Una orden de voz como “envía una foto por Telegram” o “envía el mapa por
   Telegram” coloca los archivos en un buzón local que este servicio entrega al
   usuario autorizado.
+- “Busca una mochila” hace un barrido local protegido con YOLO y profundidad.
+- “Avanza hasta encontrar una mochila” busca en segmentos de 25 cm, con un
+  límite total de 2 m y paro por LiDAR.
+- “Haz un SLAM de la zona y envíalo” ejecuta una inspección giratoria local y
+  entrega la vista previa y el paquete ROS. No sustituye una exploración Nav2
+  completa de espacios fuera del alcance actual del LiDAR.
 
 El token se reutiliza desde el archivo privado creado por
 `configure-telegram.sh`; no forma parte del repositorio.

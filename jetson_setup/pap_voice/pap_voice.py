@@ -34,7 +34,7 @@ TELEGRAM_CHAT_IDS = tuple(
     int(value) for value in os.environ.get("PAP_TELEGRAM_ALLOWED_USERS", "").split(",")
     if value.strip()
 )
-WAKE_PHRASES = ("hola robot", "oye robot", "hey robot")
+WAKE_PHRASES = ("hola robot", "ola robot", "oye robot", "oye robó", "hey robot")
 STOP_PHRASES = ("alto", "detente", "emergencia", "para robot", "parate robot")
 LISTEN_WINDOW_SECONDS = 9.0
 MAX_SPOKEN_CHARS = 650
@@ -53,6 +53,13 @@ CLASS_NAMES = {
     "refrigerator": "refrigerador", "couch": "sofá", "dining table": "mesa",
     "potted plant": "planta", "suitcase": "maleta", "handbag": "bolsa",
 }
+TARGET_ALIASES = {
+    "mochila": "backpack", "persona": "person", "silla": "chair",
+    "botella": "bottle", "taza": "cup", "computadora": "laptop",
+    "portatil": "laptop", "telefono": "cell phone", "celular": "cell phone",
+    "libro": "book", "perro": "dog", "gato": "cat", "maleta": "suitcase",
+    "refrigerador": "refrigerator", "refri": "refrigerator",
+}
 
 
 def normalize(text):
@@ -64,6 +71,13 @@ def normalize(text):
 def contains_phrase(text, phrases):
     padded = " " + normalize(text) + " "
     return any(" " + phrase + " " in padded for phrase in phrases)
+
+
+def requested_target(text):
+    for spanish, coco_name in TARGET_ALIASES.items():
+        if re.search(r"\b" + re.escape(spanish) + r"\b", text):
+            return coco_name, spanish
+    return None, None
 
 
 def clean_for_speech(text):
@@ -81,6 +95,7 @@ class VoiceAssistant:
         self.commands = queue.Queue(maxsize=2)
         self.stop_event = threading.Event()
         self.speaking = threading.Event()
+        self.speech_lock = threading.Lock()
         self.listen_until = 0.0
         self.last_emergency = 0.0
 
@@ -88,27 +103,28 @@ class VoiceAssistant:
         text = clean_for_speech(text)
         if not text:
             return
-        self.speaking.set()
-        try:
-            synth = subprocess.Popen(
-                ["/usr/bin/espeak-ng", "--stdout", "-v", "es-419", "-s", "155", text],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-            )
-            player = subprocess.Popen(
-                ["/usr/bin/aplay", "-q", "-D", SPEAKER_DEVICE],
-                stdin=synth.stdout,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            synth.stdout.close()
-            player.wait(timeout=45)
-            synth.wait(timeout=5)
-        except Exception:
-            logging.exception("No se pudo reproducir la respuesta")
-        finally:
-            time.sleep(0.35)
-            self.speaking.clear()
+        with self.speech_lock:
+            self.speaking.set()
+            try:
+                synth = subprocess.Popen(
+                    ["/usr/bin/espeak-ng", "--stdout", "-v", "es-419", "-s", "155", text],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                )
+                player = subprocess.Popen(
+                    ["/usr/bin/aplay", "-q", "-D", SPEAKER_DEVICE],
+                    stdin=synth.stdout,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                synth.stdout.close()
+                player.wait(timeout=45)
+                synth.wait(timeout=5)
+            except Exception:
+                logging.exception("No se pudo reproducir la respuesta")
+            finally:
+                time.sleep(0.35)
+                self.speaking.clear()
 
     def emergency_stop(self):
         now = time.monotonic()
@@ -173,7 +189,7 @@ class VoiceAssistant:
             ["/usr/local/bin/jetautoctl", *map(str, arguments)],
             text=True,
             capture_output=True,
-            timeout=100,
+            timeout=180,
             check=False,
         )
         try:
@@ -244,7 +260,10 @@ class VoiceAssistant:
         text = normalize(text)
         wants_telegram = any(word in text for word in ("telegram", "chat", "bot", "envia", "enviame", "manda"))
         wants_photo = any(word in text for word in ("foto", "imagen", "fotografia"))
-        wants_vision = any(phrase in text for phrase in ("que ves", "que estas viendo", "mira alrededor", "ves algo"))
+        wants_vision = any(phrase in text for phrase in (
+            "que ves", "que vez", "que estas viendo", "que esta viendo",
+            "mira alrededor", "ves algo", "vez algo",
+        ))
         if wants_photo or wants_vision:
             if wants_photo or wants_telegram:
                 result = self.run_robot("snapshot")
@@ -264,7 +283,44 @@ class VoiceAssistant:
         if any(word in text for word in ("estado", "sensores", "bateria")):
             self.speak(self.describe_status(self.run_robot("status")))
             return True
-        if "inspeccion" in text or "inspecciona" in text:
+        wants_search = any(word in text for word in ("busca", "buscar", "encuentra", "encontrar", "localiza"))
+        if wants_search:
+            target, target_spanish = requested_target(text)
+            if target is None:
+                self.speak("Dime qué objeto debo buscar, por ejemplo una mochila, persona, silla, botella, computadora, teléfono, libro, perro o gato.")
+                return True
+            status = self.run_robot("status")
+            if not status.get("armed"):
+                self.speak("La búsqueda está bloqueada. Primero debes armarme presencialmente desde una terminal.")
+                return True
+            forward = any(phrase in text for phrase in ("avanza hasta", "avanzar hasta", "adelante hasta"))
+            self.speak(
+                ("Avanzaré con lidar en segmentos cortos" if forward else "Haré un barrido local")
+                + " para buscar " + target_spanish + "."
+            )
+            if forward:
+                limit = self.number_near_unit(text, r"m|metro|metros") or 2.0
+                result = self.run_robot("find-forward", target, "--max-distance", min(2.0, max(0.25, abs(limit))))
+            else:
+                result = self.run_robot("search", target)
+            if not result.get("ok"):
+                self.speak("Interrumpí la búsqueda: " + result.get("error", "error desconocido"))
+                return True
+            if result.get("found"):
+                description = "Encontré " + target_spanish + ". " + self.describe_vision(result)
+                try:
+                    self.queue_telegram("photo", result["path"], caption=description)
+                    self.speak(description + " Envié la foto a Telegram.")
+                except Exception as exc:
+                    self.speak(description + " No pude enviar la foto: " + str(exc))
+            else:
+                self.speak("No encontré " + target_spanish + " dentro del límite seguro.")
+            return True
+        map_scan_request = any(phrase in text for phrase in (
+            "haz un slam", "hacer un slam", "slam de la zona", "mapea la zona",
+            "mapear la zona", "escanea la zona", "barrido slam",
+        ))
+        if "inspeccion" in text or "inspecciona" in text or map_scan_request:
             status = self.run_robot("status")
             if not status.get("armed"):
                 self.speak("La inspección está bloqueada. Primero debes armarme presencialmente desde una terminal.")
@@ -272,7 +328,15 @@ class VoiceAssistant:
             self.speak("Iniciaré una inspección local de trescientos sesenta grados. Puedes decir alto para cancelarla.")
             result = self.run_robot("inspect-local")
             if result.get("ok"):
-                self.speak("Inspección terminada y mapa guardado. Pídeme el archivo mediante Telegram.")
+                try:
+                    self.queue_telegram("photo", result["png"], caption="Mapa SLAM del barrido local")
+                    self.queue_telegram(
+                        "document", result["archive"],
+                        caption="Paquete ROS: YAML, PGM, PNG original y vista previa.",
+                    )
+                    self.speak("Inspección terminada. Guardé el mapa y lo envié a Telegram.")
+                except Exception as exc:
+                    self.speak("Inspección terminada y mapa guardado, pero no pude enviarlo: " + str(exc))
             else:
                 self.speak("Interrumpí la inspección: " + result.get("error", "error desconocido"))
             return True
@@ -298,7 +362,10 @@ class VoiceAssistant:
             return True
 
         distance = self.number_near_unit(text, r"m|metro|metros")
-        wants_move = any(word in text for word in ("avanza", "avanzar", "retrocede", "retroceder"))
+        wants_move = any(word in text for word in (
+            "avanza", "avanzar", "avanzo", "avanso", "adelante",
+            "retrocede", "retroceder", "retrocedo", "atras",
+        ))
         if wants_move:
             if distance is None:
                 self.speak("Indica la distancia en metros.")
@@ -307,7 +374,7 @@ class VoiceAssistant:
             if not status.get("armed") or not status.get("lidar_ready") or not status.get("odom_ready"):
                 self.speak(self.describe_status(status) + " No puedo moverme hasta cumplir las condiciones de seguridad.")
                 return True
-            signed_distance = -abs(distance) if "retroced" in text else abs(distance)
+            signed_distance = -abs(distance) if ("retroced" in text or "atras" in text) else abs(distance)
             if "regresa" in text or "regresar" in text or "mismo lugar" in text:
                 sequence = (("move", signed_distance), ("turn", 180), ("move", signed_distance), ("turn", 180))
                 for operation, value in sequence:
@@ -414,7 +481,10 @@ class VoiceAssistant:
                         recognizer.Reset()
                         continue
                     if recognizer.AcceptWaveform(chunk):
-                        self.handle_text(json.loads(recognizer.Result()).get("text", ""))
+                        recognized = json.loads(recognizer.Result()).get("text", "")
+                        if recognized:
+                            logging.info("Audio reconocido: %s", recognized)
+                        self.handle_text(recognized)
                     else:
                         self.handle_text(
                             json.loads(recognizer.PartialResult()).get("partial", ""),

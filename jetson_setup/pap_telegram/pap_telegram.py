@@ -35,6 +35,13 @@ CLASS_NAMES = {
     "refrigerator": "refrigerador", "couch": "sofá", "dining table": "mesa",
     "potted plant": "planta", "suitcase": "maleta", "handbag": "bolsa",
 }
+TARGET_ALIASES = {
+    "mochila": "backpack", "persona": "person", "silla": "chair",
+    "botella": "bottle", "taza": "cup", "computadora": "laptop",
+    "portatil": "laptop", "telefono": "cell phone", "celular": "cell phone",
+    "libro": "book", "perro": "dog", "gato": "cat", "maleta": "suitcase",
+    "refrigerador": "refrigerator", "refri": "refrigerator",
+}
 
 
 def normalize(text):
@@ -48,10 +55,17 @@ def numeric_value(text, units):
     return float(match.group(1).replace(",", ".")) if match else None
 
 
+def requested_target(text):
+    for spanish, coco_name in TARGET_ALIASES.items():
+        if re.search(r"\b" + re.escape(spanish) + r"\b", text):
+            return coco_name, spanish
+    return None, None
+
+
 def robot_call(*arguments):
     proc = subprocess.run(
         ["/usr/local/bin/jetautoctl", *map(str, arguments)],
-        text=True, capture_output=True, timeout=110, check=False,
+        text=True, capture_output=True, timeout=180, check=False,
     )
     try:
         return json.loads(proc.stdout)
@@ -241,7 +255,41 @@ class TelegramBot:
                     caption += " La foto se obtuvo, pero el detector no respondió a tiempo."
                 self.send_file(chat_id, result["path"], method="sendPhoto", field="photo", caption=caption)
                 return
-            if "inspeccion" in clean or "inspecciona" in clean:
+            wants_search = any(word in clean for word in ("busca", "buscar", "encuentra", "encontrar", "localiza"))
+            if wants_search:
+                target, target_spanish = requested_target(clean)
+                if target is None:
+                    self.send(chat_id, "Indica un objeto compatible, por ejemplo: mochila, persona, silla, botella, computadora, teléfono, libro, perro o gato.")
+                    return
+                status = robot_call("status")
+                if not status.get("armed"):
+                    self.send(chat_id, "La búsqueda está bloqueada. Debes armar el movimiento presencialmente desde una terminal.")
+                    return
+                forward = any(phrase in clean for phrase in ("avanza hasta", "avanzar hasta", "adelante hasta"))
+                self.send(
+                    chat_id,
+                    ("Avanzaré con LiDAR en segmentos de 25 centímetros" if forward else "Haré un barrido local de 360 grados")
+                    + f" para buscar {target_spanish}. Puedes cancelarlo con /stop.",
+                )
+                if forward:
+                    limit = numeric_value(clean, r"m|metro|metros") or 2.0
+                    result = robot_call("find-forward", target, "--max-distance", min(2.0, max(0.25, abs(limit))))
+                else:
+                    result = robot_call("search", target)
+                if not result.get("ok"):
+                    self.send(chat_id, "Búsqueda interrumpida: " + result.get("error", "error desconocido"))
+                    return
+                if result.get("found"):
+                    caption = f"Encontré {target_spanish}. " + vision_text(result)
+                    self.send_file(chat_id, result["path"], method="sendPhoto", field="photo", caption=caption)
+                else:
+                    self.send(chat_id, f"No encontré {target_spanish} dentro del límite seguro de búsqueda.")
+                return
+            map_scan_request = any(phrase in clean for phrase in (
+                "haz un slam", "hacer un slam", "slam de la zona", "mapea la zona",
+                "mapear la zona", "escanea la zona", "barrido slam",
+            ))
+            if "inspeccion" in clean or "inspecciona" in clean or map_scan_request:
                 status = robot_call("status")
                 if not status.get("armed"):
                     self.send(chat_id, "La inspección está bloqueada. Debes armar el robot presencialmente desde una terminal.")

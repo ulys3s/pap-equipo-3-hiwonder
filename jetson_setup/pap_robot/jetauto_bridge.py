@@ -476,6 +476,108 @@ class JetAutoBridge(Node):
             result["warning"] = warning
         return result
 
+    def search_local(self, target):
+        """Scan up to 360 degrees for one YOLO class and return to the start."""
+        target = str(target).strip().lower()
+        if not target or len(target) > 40 or not all(ch.isalnum() or ch in " -" for ch in target):
+            raise ValueError("Objeto de búsqueda no válido")
+        with self.state_lock:
+            battery_mv = self.battery_mv
+        if battery_mv is None or battery_mv < MIN_INSPECTION_BATTERY_MV:
+            raise RuntimeError("Se requieren al menos 11.0 V para iniciar la búsqueda")
+        self._motion_precheck()
+
+        observations = []
+        turned_degrees = 0.0
+        found = None
+        return_warning = None
+        try:
+            for heading in range(0, 360, 45):
+                seen = self.see(5.0)
+                objects = seen.get("objects", [])
+                observations.append({"heading_deg": heading, "objects": objects})
+                matches = [item for item in objects if item.get("class", "").lower() == target]
+                if matches:
+                    picture = self.snapshot(detect=True)
+                    found = {
+                        "target": target,
+                        "heading_deg": heading,
+                        "matches": matches,
+                        "path": picture["path"],
+                        "objects": picture.get("objects", objects),
+                    }
+                    break
+                self.turn(45.0, speed_rps=0.22)
+                turned_degrees += 45.0
+        finally:
+            if 0.0 < turned_degrees < 359.0:
+                try:
+                    self.turn(-turned_degrees, speed_rps=0.22)
+                except Exception as exc:
+                    return_warning = "No pude volver al rumbo inicial: %s" % exc
+            self.stop("búsqueda terminada")
+
+        result = {
+            "ok": True,
+            "target": target,
+            "found": found is not None,
+            "observations": observations,
+        }
+        if found:
+            result.update(found)
+        if return_warning:
+            result["warning"] = return_warning
+        return result
+
+    def find_forward(self, target, max_distance_m=2.0):
+        """Advance in guarded 25 cm segments until a YOLO target is seen."""
+        target = str(target).strip().lower()
+        if not target or len(target) > 40 or not all(ch.isalnum() or ch in " -" for ch in target):
+            raise ValueError("Objeto de búsqueda no válido")
+        max_distance_m = float(max_distance_m)
+        if max_distance_m < 0.25 or max_distance_m > MAX_DISTANCE_M:
+            raise ValueError("La búsqueda frontal debe limitarse entre 0.25 y 2.0 m")
+        with self.state_lock:
+            battery_mv = self.battery_mv
+        if battery_mv is None or battery_mv < MIN_INSPECTION_BATTERY_MV:
+            raise RuntimeError("Se requieren al menos 11.0 V para iniciar la búsqueda")
+        self._motion_precheck()
+
+        travelled = 0.0
+        observations = []
+        while travelled <= max_distance_m + 0.001:
+            seen = self.see(5.0)
+            objects = seen.get("objects", [])
+            observations.append({"distance_m": round(travelled, 2), "objects": objects})
+            matches = [item for item in objects if item.get("class", "").lower() == target]
+            if matches:
+                picture = self.snapshot(detect=True)
+                self.stop("objeto encontrado")
+                return {
+                    "ok": True,
+                    "target": target,
+                    "found": True,
+                    "travelled_m": round(travelled, 3),
+                    "matches": matches,
+                    "path": picture["path"],
+                    "objects": picture.get("objects", objects),
+                    "observations": observations,
+                }
+            remaining = max_distance_m - travelled
+            if remaining < 0.03:
+                break
+            segment = min(0.25, remaining)
+            moved = self.move(segment, speed_mps=0.08)
+            travelled += abs(float(moved.get("distance_measured_m", segment)))
+        self.stop("límite de búsqueda alcanzado")
+        return {
+            "ok": True,
+            "target": target,
+            "found": False,
+            "travelled_m": round(travelled, 3),
+            "observations": observations,
+        }
+
     def inspect_local(self):
         """Observa cuatro orientaciones, vuelve al rumbo inicial y guarda el mapa.
 
@@ -656,6 +758,10 @@ class ApiHandler(BaseHTTPRequestHandler):
                 result = BRIDGE.save_map()
             elif self.path == "/inspect/local":
                 result = BRIDGE.inspect_local()
+            elif self.path == "/search/local":
+                result = BRIDGE.search_local(body["target"])
+            elif self.path == "/search/forward":
+                result = BRIDGE.find_forward(body["target"], body.get("max_distance_m", 2.0))
             else:
                 self._send(404, {"ok": False, "error": "Ruta inexistente"})
                 return
