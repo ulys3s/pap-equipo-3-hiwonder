@@ -15,9 +15,10 @@ español mediante OpenClaw y Ollama.
 - OpenClaw `2026.3.24` usando Ollama local: validado sin Internet.
 - API local de control seguro: instalada; estado y paro validados.
 - YOLOv5 TensorRT incluido por HiWonder: carga correctamente.
-- Cámara Orbbec Astra Pro Plus: en diagnóstico; la interfaz RGB UVC requiere el
-  ajuste preparado en esta rama.
-- Voz en español, skill definitivo de OpenClaw, SLAM y Telegram: pendientes.
+- Cámara Orbbec Astra Pro Plus RGB-D y YOLO: validados en un arranque en frío.
+- Voz en español: instalada con Vosk, eSpeak-NG y rutas deterministas seguras.
+- Telegram: instalador preparado; falta crear el bot y proporcionar su token.
+- SLAM, exportación de mapa y pruebas físicas: pendientes.
 
 El servicio original de HiWonder **no fue eliminado**. Se conserva como
 `start_app_node.service` y puede restaurarse en cualquier momento.
@@ -27,6 +28,7 @@ El servicio original de HiWonder **no fue eliminado**. Se conserva como
 - `mac_nat/`: NAT con PF para compartir el Wi-Fi 802.1X de la Mac por Ethernet.
 - `jetson_setup/`: diagnóstico e instalación de Ollama/OpenClaw.
 - `jetson_setup/pap_robot/`: arranque ROS mínimo, YOLO y API segura del robot.
+- `jetson_setup/pap_voice/`: reconocimiento y respuesta de voz sin Internet.
 - `output/docx/`: cronograma PAP del equipo.
 - `docs/`: instalación, seguridad y bitácora técnica.
 

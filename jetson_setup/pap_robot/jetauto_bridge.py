@@ -66,7 +66,6 @@ class JetAutoBridge(Node):
         self.create_subscription(LaserScan, "/scan", self._on_scan, qos_profile_sensor_data)
         self.create_subscription(Image, "/depth_cam/depth/image_raw", self._on_depth, qos_profile_sensor_data)
         self.create_subscription(Image, "/depth_cam/rgb/image_raw", self._on_rgb, qos_profile_sensor_data)
-        self.create_subscription(Image, "/usb_cam/image_raw", self._on_rgb, qos_profile_sensor_data)
         self.create_subscription(UInt16, "/ros_robot_controller/battery", self._on_battery, 10)
         self.create_subscription(ObjectsInfo, "/yolov5/object_detect", self._on_objects, 10)
         self.yolo_start = self.create_client(Trigger, "/yolov5/start")
