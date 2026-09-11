@@ -16,6 +16,8 @@ inventar lecturas.
 - Paro: `/usr/local/bin/jetautoctl stop`
 - Avance o retroceso relativo: `/usr/local/bin/jetautoctl move METROS`
 - Giro relativo: `/usr/local/bin/jetautoctl turn GRADOS`
+- Estado del mapa: `/usr/local/bin/jetautoctl map-status`
+- Guardar mapa: `/usr/local/bin/jetautoctl map-save`
 
 Convención: metros positivos avanzan y negativos retroceden. Grados positivos
 giran a la izquierda y negativos a la derecha.

@@ -1,0 +1,19 @@
+[Unit]
+Description=PAP JetAuto SLAM Toolbox mapping
+After=pap-robot-core.service
+Requires=pap-robot-core.service
+PartOf=pap-robot-core.service
+
+[Service]
+Type=simple
+User=ubuntu
+Environment=HOME=/home/ubuntu
+Environment=ROS_DOMAIN_ID=0
+ExecStart=/bin/bash -lc 'source /opt/ros/humble/setup.bash; source /home/ubuntu/ros2_ws/install/setup.bash; exec ros2 launch slam_toolbox online_sync_launch.py use_sim_time:=false slam_params_file:=/home/ubuntu/ros2_ws/src/slam/config/slam.yaml'
+Restart=on-failure
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=12
+
+[Install]
+WantedBy=multi-user.target

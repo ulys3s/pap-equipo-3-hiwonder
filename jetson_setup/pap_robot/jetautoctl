@@ -36,6 +36,8 @@ def main():
     sub.add_parser("see")
     sub.add_parser("stop")
     sub.add_parser("disarm")
+    sub.add_parser("map-status")
+    sub.add_parser("map-save")
     move = sub.add_parser("move")
     move.add_argument("meters", type=float)
     turn = sub.add_parser("turn")
@@ -52,6 +54,10 @@ def main():
         return request("POST", "/stop", {})
     if args.command == "disarm":
         return request("POST", "/disarm", {})
+    if args.command == "map-status":
+        return request("GET", "/map/status")
+    if args.command == "map-save":
+        return request("POST", "/map/save", {})
     if args.command == "move":
         return request("POST", "/move", {"distance_m": args.meters})
     if args.command == "turn":

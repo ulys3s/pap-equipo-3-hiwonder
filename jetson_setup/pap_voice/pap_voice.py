@@ -186,9 +186,15 @@ class VoiceAssistant:
         if not data.get("ok"):
             return "No pude consultar el estado: " + data.get("error", "error desconocido")
         parts = ["El robot está " + ("armado" if data.get("armed") else "desarmado") + "."]
+        raw_battery = data.get("battery_raw")
+        if raw_battery is not None:
+            volts = raw_battery / 1000.0 if raw_battery > 100 else float(raw_battery)
+            percentage = round(max(0.0, min(100.0, (volts - 10.0) / 2.3 * 100.0)))
+            parts.append(f"La batería marca {volts:.2f} voltios, aproximadamente {percentage} por ciento.")
         parts.append("La odometría está " + ("lista" if data.get("odom_ready") else "no disponible") + ".")
         parts.append("El lidar está " + ("listo" if data.get("lidar_ready") else "apagado o no disponible") + ".")
         parts.append("La cámara está " + ("lista" if data.get("camera_ready") else "no disponible") + ".")
+        parts.append("El mapa SLAM está " + ("listo" if data.get("map_ready") else "aún no disponible") + ".")
         return " ".join(parts)
 
     def describe_vision(self, data):
@@ -215,6 +221,13 @@ class VoiceAssistant:
             return True
         if any(word in text for word in ("estado", "sensores", "bateria")):
             self.speak(self.describe_status(self.run_robot("status")))
+            return True
+        if "mapa" in text or "mapeo" in text:
+            result = self.run_robot("map-save")
+            if result.get("ok"):
+                self.speak("Guardé el mapa actual en la memoria del robot. Para recibirlo usa Telegram.")
+            else:
+                self.speak("No pude guardar el mapa: " + result.get("error", "SLAM no está listo"))
             return True
 
         distance = self.number_near_unit(text, r"m|metro|metros")
