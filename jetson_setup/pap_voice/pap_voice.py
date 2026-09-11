@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import unicodedata
+import uuid
 
 from vosk import KaldiRecognizer, Model, SetLogLevel
 
@@ -27,6 +28,11 @@ SPEAKER_DEVICE = os.environ.get("PAP_SPEAKER_DEVICE", "plughw:CARD=Device,DEV=0"
 OPENCLAW_BIN = os.environ.get(
     "PAP_OPENCLAW_BIN",
     "/home/ulisex/.nvm/versions/node/v22.23.2/bin/openclaw",
+)
+TELEGRAM_OUTBOX = os.environ.get("PAP_TELEGRAM_OUTBOX", "/var/lib/pap-telegram/outbox")
+TELEGRAM_CHAT_IDS = tuple(
+    int(value) for value in os.environ.get("PAP_TELEGRAM_ALLOWED_USERS", "").split(",")
+    if value.strip()
 )
 WAKE_PHRASES = ("hola robot", "oye robot", "hey robot")
 STOP_PHRASES = ("alto", "detente", "emergencia", "para robot", "parate robot")
@@ -44,6 +50,8 @@ CLASS_NAMES = {
     "chair": "silla", "bottle": "botella", "cup": "taza",
     "laptop": "computadora portátil", "cell phone": "teléfono",
     "book": "libro", "clock": "reloj", "dog": "perro", "cat": "gato",
+    "refrigerator": "refrigerador", "couch": "sofá", "dining table": "mesa",
+    "potted plant": "planta", "suitcase": "maleta", "handbag": "bolsa",
 }
 
 
@@ -173,6 +181,24 @@ class VoiceAssistant:
         except json.JSONDecodeError:
             return {"ok": False, "error": proc.stderr.strip() or "respuesta inválida del robot"}
 
+    def queue_telegram(self, kind, path=None, caption=None, text=None):
+        if not TELEGRAM_CHAT_IDS:
+            raise RuntimeError("Telegram no tiene un destinatario autorizado")
+        os.makedirs(TELEGRAM_OUTBOX, mode=0o700, exist_ok=True)
+        job = {
+            "kind": kind,
+            "chat_id": TELEGRAM_CHAT_IDS[0],
+            "path": path,
+            "caption": caption,
+            "text": text,
+        }
+        job_id = uuid.uuid4().hex
+        temporary = os.path.join(TELEGRAM_OUTBOX, "." + job_id + ".tmp")
+        destination = os.path.join(TELEGRAM_OUTBOX, job_id + ".json")
+        with open(temporary, "x", encoding="utf-8") as stream:
+            json.dump(job, stream, ensure_ascii=False)
+        os.replace(temporary, destination)
+
     def number_near_unit(self, text, unit_pattern):
         match = re.search(r"(-?\d+(?:[.,]\d+)?)\s*(?:" + unit_pattern + r")", text)
         if match:
@@ -216,7 +242,23 @@ class VoiceAssistant:
     def handle_robot_request(self, text):
         """Devuelve True si la petición corresponde a hardware del robot."""
         text = normalize(text)
-        if any(phrase in text for phrase in ("que ves", "que estas viendo", "mira alrededor", "ves algo")):
+        wants_telegram = any(word in text for word in ("telegram", "chat", "bot", "envia", "enviame", "manda"))
+        wants_photo = any(word in text for word in ("foto", "imagen", "fotografia"))
+        wants_vision = any(phrase in text for phrase in ("que ves", "que estas viendo", "mira alrededor", "ves algo"))
+        if wants_photo or wants_vision:
+            if wants_photo or wants_telegram:
+                result = self.run_robot("snapshot")
+                if not result.get("ok"):
+                    self.speak("No pude tomar la foto: " + result.get("error", "error desconocido"))
+                    return True
+                description = self.describe_vision(result)
+                try:
+                    self.queue_telegram("photo", result["path"], caption=description)
+                    self.speak(description + " También envié la imagen a Telegram.")
+                except Exception as exc:
+                    logging.exception("No se pudo poner la foto en Telegram")
+                    self.speak(description + " No pude enviarla a Telegram: " + str(exc))
+                return True
             self.speak(self.describe_vision(self.run_robot("see")))
             return True
         if any(word in text for word in ("estado", "sensores", "bateria")):
@@ -234,10 +276,23 @@ class VoiceAssistant:
             else:
                 self.speak("Interrumpí la inspección: " + result.get("error", "error desconocido"))
             return True
-        if "mapa" in text or "mapeo" in text:
+        if "mapa" in text or "mapeo" in text or "slam" in text:
             result = self.run_robot("map-save")
             if result.get("ok"):
-                self.speak("Guardé el mapa actual en la memoria del robot. Para recibirlo usa Telegram.")
+                if wants_telegram:
+                    try:
+                        self.queue_telegram("photo", result["png"], caption="Mapa SLAM actual")
+                        self.queue_telegram(
+                            "document",
+                            result["archive"],
+                            caption="Paquete ROS: YAML, PGM, PNG original y vista previa.",
+                        )
+                        self.speak("Guardé el mapa y lo envié al chat de Telegram.")
+                    except Exception as exc:
+                        logging.exception("No se pudo poner el mapa en Telegram")
+                        self.speak("Guardé el mapa, pero no pude enviarlo a Telegram: " + str(exc))
+                else:
+                    self.speak("Guardé el mapa actual en la memoria del robot. Puedes pedirme que lo envíe por Telegram.")
             else:
                 self.speak("No pude guardar el mapa: " + result.get("error", "SLAM no está listo"))
             return True

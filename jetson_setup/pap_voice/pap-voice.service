@@ -1,7 +1,7 @@
 [Unit]
 Description=PAP Spanish offline voice assistant
-After=sound.target ollama.service pap-jetauto-bridge.service
-Wants=ollama.service pap-jetauto-bridge.service
+After=sound.target ollama.service pap-jetauto-bridge.service pap-telegram.service
+Wants=ollama.service pap-jetauto-bridge.service pap-telegram.service
 
 [Service]
 Type=simple
@@ -9,6 +9,7 @@ User=ulisex
 Group=ulisex
 Environment=HOME=/home/ulisex
 Environment=PATH=/home/ulisex/.nvm/versions/node/v22.23.2/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+EnvironmentFile=-/etc/pap-robot/telegram.env
 ExecStart=/home/ulisex/.local/share/pap-voice/venv/bin/python /opt/pap-voice/pap_voice.py
 Restart=always
 RestartSec=3

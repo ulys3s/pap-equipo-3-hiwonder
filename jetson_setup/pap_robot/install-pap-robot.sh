@@ -23,6 +23,7 @@ install -m 0644 "$script_dir/pap-yolo.service" /etc/systemd/system/
 install -m 0644 "$script_dir/pap-jetauto-bridge.service" /etc/systemd/system/
 install -m 0644 "$script_dir/pap-slam.service" /etc/systemd/system/
 install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot/maps
+install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot/captures
 
 systemctl daemon-reload
 systemctl disable --now start_app_node.service || true

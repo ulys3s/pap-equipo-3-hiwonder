@@ -34,6 +34,7 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status")
     sub.add_parser("see")
+    sub.add_parser("snapshot")
     sub.add_parser("stop")
     sub.add_parser("disarm")
     sub.add_parser("map-status")
@@ -51,6 +52,8 @@ def main():
         return request("GET", "/status")
     if args.command == "see":
         return request("GET", "/see")
+    if args.command == "snapshot":
+        return request("GET", "/snapshot")
     if args.command == "stop":
         return request("POST", "/stop", {})
     if args.command == "disarm":

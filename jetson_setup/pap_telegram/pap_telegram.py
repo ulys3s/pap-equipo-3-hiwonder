@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from threading import Thread
 
 
 TOKEN_FILE = os.environ.get("PAP_TELEGRAM_TOKEN_FILE", "/home/ulisex/.config/openclaw/telegram-token")
@@ -21,11 +22,18 @@ ALLOWED_USERS = {
 OPENCLAW_BIN = os.environ.get(
     "PAP_OPENCLAW_BIN", "/home/ulisex/.nvm/versions/node/v22.23.2/bin/openclaw"
 )
+OUTBOX_DIRECTORY = os.environ.get("PAP_TELEGRAM_OUTBOX", "/var/lib/pap-telegram/outbox")
+ALLOWED_ARTIFACT_ROOTS = (
+    "/var/lib/pap-robot/maps/",
+    "/var/lib/pap-robot/captures/",
+)
 CLASS_NAMES = {
     "person": "persona", "backpack": "mochila", "tv": "pantalla",
     "chair": "silla", "bottle": "botella", "cup": "taza",
     "laptop": "computadora portátil", "cell phone": "teléfono",
     "book": "libro", "clock": "reloj", "dog": "perro", "cat": "gato",
+    "refrigerator": "refrigerador", "couch": "sofá", "dining table": "mesa",
+    "potted plant": "planta", "suitcase": "maleta", "handbag": "bolsa",
 }
 
 
@@ -93,6 +101,8 @@ class TelegramBot:
         self.base = f"https://api.telegram.org/bot{self.token}/"
         self.offset = 0
         self.workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pap-telegram")
+        os.makedirs(OUTBOX_DIRECTORY, mode=0o700, exist_ok=True)
+        self.outbox_thread = Thread(target=self.process_outbox, daemon=True, name="pap-telegram-outbox")
 
     def api(self, method, fields=None, timeout=45):
         payload = urllib.parse.urlencode(fields or {}).encode()
@@ -125,6 +135,60 @@ class TelegramBot:
         if not result.get("ok"):
             raise RuntimeError(str(result))
 
+    def safe_artifact(self, path):
+        real_path = os.path.realpath(path)
+        if not any(real_path.startswith(root) for root in ALLOWED_ARTIFACT_ROOTS):
+            raise RuntimeError("ruta de archivo no permitida")
+        if not os.path.isfile(real_path):
+            raise RuntimeError("el archivo solicitado no existe")
+        return real_path
+
+    def process_outbox(self):
+        """Deliver artifacts queued by the offline voice process."""
+        while True:
+            jobs = sorted(
+                os.path.join(OUTBOX_DIRECTORY, name)
+                for name in os.listdir(OUTBOX_DIRECTORY)
+                if name.endswith(".json")
+            )
+            if not jobs:
+                time.sleep(0.5)
+                continue
+            for job_path in jobs:
+                try:
+                    with open(job_path, encoding="utf-8") as stream:
+                        job = json.load(stream)
+                    chat_id = int(job.get("chat_id") or min(ALLOWED_USERS))
+                    if chat_id not in ALLOWED_USERS:
+                        raise RuntimeError("destinatario no autorizado")
+                    kind = job.get("kind")
+                    if job.get("text"):
+                        self.send(chat_id, str(job["text"]))
+                    if kind == "photo":
+                        self.send_file(
+                            chat_id,
+                            self.safe_artifact(job["path"]),
+                            method="sendPhoto",
+                            field="photo",
+                            caption=job.get("caption"),
+                        )
+                    elif kind == "document":
+                        self.send_file(
+                            chat_id,
+                            self.safe_artifact(job["path"]),
+                            caption=job.get("caption"),
+                        )
+                    elif kind != "message":
+                        raise RuntimeError("tipo de envío no permitido")
+                    os.unlink(job_path)
+                except Exception:
+                    logging.exception("No se pudo procesar %s", job_path)
+                    failed_path = job_path + ".failed"
+                    try:
+                        os.replace(job_path, failed_path)
+                    except OSError:
+                        pass
+
     def general_answer(self, text):
         prompt = "Responde en español, de manera breve y sin usar herramientas: " + text
         proc = subprocess.run(
@@ -142,7 +206,12 @@ class TelegramBot:
         try:
             clean = normalize(text)
             if clean in ("/start", "/ayuda", "ayuda"):
-                self.send(chat_id, "JetAuto PAP listo. Puedes preguntar: estado, batería, qué ves, envíame el mapa, avanza N metros, gira N grados o detente.")
+                self.send(
+                    chat_id,
+                    "JetAuto PAP listo. Comandos: /foto, /mapa, /estado y /stop. "
+                    "También puedes escribir: qué ves, envíame el mapa SLAM, batería, "
+                    "avanza N metros, gira N grados o detente.",
+                )
                 return
             if any(word in clean for word in ("detente", "alto", "para robot", "/stop")):
                 robot_call("stop")
@@ -154,8 +223,23 @@ class TelegramBot:
             if "estado" in clean or "sensores" in clean:
                 self.send(chat_id, status_text(robot_call("status")))
                 return
-            if any(phrase in clean for phrase in ("que ves", "que estas viendo", "ves algo")):
-                self.send(chat_id, vision_text(robot_call("see")))
+            if (
+                clean == "/foto"
+                or any(phrase in clean for phrase in (
+                    "que ves", "que estas viendo", "ves algo", "toma una foto",
+                    "envia una foto", "enviame una foto", "manda una foto",
+                    "envia una imagen", "enviame una imagen", "manda una imagen",
+                ))
+            ):
+                self.send(chat_id, "Capturando la cámara y analizando la escena…")
+                result = robot_call("snapshot")
+                if not result.get("ok"):
+                    self.send(chat_id, "No pude tomar la foto: " + result.get("error", "error desconocido"))
+                    return
+                caption = vision_text(result)
+                if result.get("warning"):
+                    caption += " La foto se obtuvo, pero el detector no respondió a tiempo."
+                self.send_file(chat_id, result["path"], method="sendPhoto", field="photo", caption=caption)
                 return
             if "inspeccion" in clean or "inspecciona" in clean:
                 status = robot_call("status")
@@ -180,7 +264,7 @@ class TelegramBot:
                 self.send_file(chat_id, result["png"], method="sendPhoto", field="photo", caption="Mapa al finalizar la inspección")
                 self.send_file(chat_id, result["archive"], caption="Paquete ROS completo de la inspección.")
                 return
-            if "mapa" in clean or "mapeo" in clean or clean == "/mapa":
+            if "mapa" in clean or "mapeo" in clean or "slam" in clean or clean == "/mapa":
                 self.send(chat_id, "Guardando el mapa SLAM actual…")
                 result = robot_call("map-save")
                 if not result.get("ok"):
@@ -238,6 +322,7 @@ class TelegramBot:
 
     def run(self):
         logging.info("Bot PAP iniciado para %d usuario(s) autorizado(s)", len(ALLOWED_USERS))
+        self.outbox_thread.start()
         while True:
             try:
                 updates = self.api("getUpdates", {"offset": self.offset, "timeout": 30}, timeout=40)

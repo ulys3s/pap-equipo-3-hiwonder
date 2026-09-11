@@ -15,6 +15,7 @@ fi
 test -s /home/ulisex/.config/openclaw/telegram-token
 
 install -d -m 0755 /opt/pap-telegram /etc/pap-robot
+install -d -o ulisex -g ulisex -m 0700 /var/lib/pap-telegram/outbox
 install -m 0755 "$script_dir/pap_telegram.py" /opt/pap-telegram/
 install -m 0644 "$script_dir/pap-telegram.service" /etc/systemd/system/
 env_tmp="$(mktemp /tmp/pap-telegram-env.XXXXXX)"

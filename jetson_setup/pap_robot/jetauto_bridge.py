@@ -34,6 +34,7 @@ STOP_DISTANCE_M = 0.45
 MIN_MOTION_BATTERY_MV = 10500
 MIN_INSPECTION_BATTERY_MV = 11000
 MAP_DIRECTORY = "/var/lib/pap-robot/maps"
+CAPTURE_DIRECTORY = "/var/lib/pap-robot/captures"
 MAP_PREVIEW_MAX_PX = 1200
 
 
@@ -62,6 +63,8 @@ class JetAutoBridge(Node):
         self.scan_time = 0.0
         self.depth = None
         self.depth_time = 0.0
+        self.rgb = None
+        self.rgb_encoding = None
         self.rgb_time = 0.0
         self.battery_mv = None
         self.objects = []
@@ -100,9 +103,37 @@ class JetAutoBridge(Node):
             self.scan = msg
             self.scan_time = time.monotonic()
 
-    def _on_rgb(self, _msg):
-        with self.state_lock:
-            self.rgb_time = time.monotonic()
+    def _on_rgb(self, msg):
+        """Keep the newest RGB frame as BGR without requiring cv_bridge."""
+        try:
+            encoding = msg.encoding.lower()
+            channels = {
+                "mono8": 1,
+                "rgb8": 3,
+                "bgr8": 3,
+                "rgba8": 4,
+                "bgra8": 4,
+            }.get(encoding)
+            if channels is None:
+                raise ValueError("formato RGB no compatible: %s" % msg.encoding)
+            rows = np.frombuffer(msg.data, dtype=np.uint8).reshape(msg.height, msg.step)
+            pixels = rows[:, :msg.width * channels].reshape(msg.height, msg.width, channels)
+            if encoding == "rgb8":
+                image = cv2.cvtColor(pixels, cv2.COLOR_RGB2BGR)
+            elif encoding == "rgba8":
+                image = cv2.cvtColor(pixels, cv2.COLOR_RGBA2BGR)
+            elif encoding == "bgra8":
+                image = cv2.cvtColor(pixels, cv2.COLOR_BGRA2BGR)
+            elif encoding == "mono8":
+                image = cv2.cvtColor(pixels, cv2.COLOR_GRAY2BGR)
+            else:
+                image = pixels.copy()
+            with self.state_lock:
+                self.rgb = image.copy()
+                self.rgb_encoding = msg.encoding
+                self.rgb_time = time.monotonic()
+        except Exception as exc:
+            self.get_logger().warning("No se pudo leer imagen RGB: %s" % exc)
 
     def _on_battery(self, msg):
         with self.state_lock:
@@ -231,6 +262,8 @@ class JetAutoBridge(Node):
                 "odom_ready": self._fresh(self.odom_time),
                 "lidar_ready": self._fresh(self.scan_time),
                 "camera_ready": self._fresh(self.rgb_time),
+                "camera_encoding": self.rgb_encoding,
+                "camera_size": None if self.rgb is None else [int(self.rgb.shape[1]), int(self.rgb.shape[0])],
                 "depth_ready": self._fresh(self.depth_time),
                 "map_ready": self._fresh(self.map_time, 10.0),
                 "battery_raw": self.battery_mv,
@@ -384,6 +417,65 @@ class JetAutoBridge(Node):
             except Exception:
                 pass
 
+    def snapshot(self, detect=True):
+        """Save the current camera image, optionally annotated by YOLO."""
+        objects = []
+        warning = None
+        if detect:
+            try:
+                objects = self.see(6.0).get("objects", [])
+            except Exception as exc:
+                warning = str(exc)
+
+        deadline = time.monotonic() + 4.0
+        image = None
+        encoding = None
+        while time.monotonic() < deadline:
+            with self.state_lock:
+                if self.rgb is not None and self._fresh(self.rgb_time, 3.0):
+                    image = self.rgb.copy()
+                    encoding = self.rgb_encoding
+                    break
+            time.sleep(0.05)
+        if image is None:
+            raise RuntimeError("La cámara RGB no publicó una imagen reciente")
+
+        height, width = image.shape[:2]
+        for item in objects:
+            box = item.get("box", [])
+            if len(box) != 4:
+                continue
+            source_w = max(1, int(item.get("image_width") or width))
+            source_h = max(1, int(item.get("image_height") or height))
+            sx, sy = width / source_w, height / source_h
+            x1, y1, x2, y2 = [int(value) for value in box]
+            x1, x2 = int(clamp(x1 * sx, 0, width - 1)), int(clamp(x2 * sx, 0, width - 1))
+            y1, y2 = int(clamp(y1 * sy, 0, height - 1)), int(clamp(y2 * sy, 0, height - 1))
+            label = item.get("class", "objeto")
+            if item.get("distance_m") is not None:
+                label += " %.1f m" % item["distance_m"]
+            cv2.rectangle(image, (x1, y1), (x2, y2), (0, 210, 255), 2)
+            cv2.rectangle(image, (x1, max(0, y1 - 24)), (min(width - 1, x1 + 10 + len(label) * 9), y1), (0, 210, 255), -1)
+            cv2.putText(image, label, (x1 + 4, max(16, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (10, 10, 10), 1, cv2.LINE_AA)
+
+        os.makedirs(CAPTURE_DIRECTORY, exist_ok=True)
+        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        path = os.path.join(CAPTURE_DIRECTORY, "camara_" + timestamp + ".jpg")
+        if not cv2.imwrite(path, image, [cv2.IMWRITE_JPEG_QUALITY, 92]):
+            raise RuntimeError("No se pudo guardar la imagen de la cámara")
+        result = {
+            "ok": True,
+            "path": path,
+            "width": width,
+            "height": height,
+            "encoding": encoding,
+            "objects": objects,
+            "count": len(objects),
+        }
+        if warning:
+            result["warning"] = warning
+        return result
+
     def inspect_local(self):
         """Observa cuatro orientaciones, vuelve al rumbo inicial y guarda el mapa.
 
@@ -535,6 +627,11 @@ class ApiHandler(BaseHTTPRequestHandler):
         elif self.path == "/see":
             try:
                 self._send(200, BRIDGE.see())
+            except Exception as exc:
+                self._send(503, {"ok": False, "error": str(exc)})
+        elif self.path == "/snapshot":
+            try:
+                self._send(200, BRIDGE.snapshot())
             except Exception as exc:
                 self._send(503, {"ok": False, "error": str(exc)})
         elif self.path == "/map/status":
