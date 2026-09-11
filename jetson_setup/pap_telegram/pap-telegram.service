@@ -1,0 +1,19 @@
+[Unit]
+Description=PAP deterministic Telegram bridge
+After=network-online.target ollama.service pap-jetauto-bridge.service pap-slam.service
+Wants=network-online.target ollama.service pap-jetauto-bridge.service pap-slam.service
+
+[Service]
+Type=simple
+User=ulisex
+Group=ulisex
+Environment=HOME=/home/ulisex
+Environment=PATH=/home/ulisex/.nvm/versions/node/v22.23.2/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+EnvironmentFile=/etc/pap-robot/telegram.env
+ExecStart=/usr/bin/python3 /opt/pap-telegram/pap_telegram.py
+Restart=always
+RestartSec=5
+TimeoutStopSec=8
+
+[Install]
+WantedBy=multi-user.target

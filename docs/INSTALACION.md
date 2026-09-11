@@ -158,6 +158,44 @@ openclaw pairing approve telegram CODIGO
 
 El token no debe compartirse en capturas ni almacenarse en Git.
 
+El despliegue final usa `pap-telegram.service` en lugar del polling genérico de
+OpenClaw. Las órdenes de hardware se interpretan de forma determinista y las
+preguntas generales se delegan a Ollama:
+
+```bash
+systemctl status pap-telegram.service
+jetautoctl map-status
+jetautoctl map-save
+```
+
+El bot acepta únicamente los identificadores enumerados en el archivo privado
+`/etc/pap-robot/telegram.env`.
+
+## Segundo adaptador Wi-Fi
+
+El módulo interno conserva el punto de acceso HiWonder en `wlan0`. El Edimax
+EW-7611ULB usa RTL8723BU y necesita un módulo adicional porque NVIDIA deshabilitó
+`CONFIG_RTL8XXXU` en este kernel. Para instalar la revisión validada:
+
+```bash
+sudo ./jetson_setup/wifi/install-edimax-ew7611ulb.sh
+nmcli device status
+```
+
+El segundo dispositivo aparece como `wlan1`. El módulo se recompila después de
+cada cambio de kernel; no reutilices el `.ko` con una versión de kernel distinta.
+
+Para conectarlo a `ITESO Segura` mediante PEAP/MSCHAPv2 sin mostrar la
+contraseña:
+
+```bash
+bash ~/configure-iteso-wifi.sh
+```
+
+La red institucional no publica el nombre de su servidor RADIUS. Solicítalo al
+Escritorio de Servicios Informáticos para fijar `802-1x.domain-suffix-match` y
+evitar entregar credenciales a un punto de acceso falso.
+
 ## Batería
 
 La última lectura observada fue `9537`, interpretada provisionalmente como

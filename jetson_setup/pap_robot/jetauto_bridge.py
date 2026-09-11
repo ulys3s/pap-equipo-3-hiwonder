@@ -3,18 +3,22 @@
 
 import json
 import math
+import os
 import threading
 import time
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
+import cv2
 import rclpy
 from geometry_msgs.msg import Twist
 from interfaces.msg import ObjectsInfo
-from nav_msgs.msg import Odometry
+from nav_msgs.msg import OccupancyGrid, Odometry
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Image, LaserScan
 from std_msgs.msg import UInt16
 from std_srvs.srv import Trigger
@@ -26,6 +30,7 @@ MAX_DISTANCE_M = 2.0
 MAX_TURN_DEG = 360.0
 ARM_MAX_SECONDS = 300
 STOP_DISTANCE_M = 0.45
+MAP_DIRECTORY = "/var/lib/pap-robot/maps"
 
 
 def clamp(value, low, high):
@@ -58,7 +63,10 @@ class JetAutoBridge(Node):
         self.objects = []
         self.objects_seq = 0
         self.objects_time = 0.0
+        self.map_msg = None
+        self.map_time = 0.0
         self.armed_until = 0.0
+        self.stop_generation = 0
         self.last_stop_reason = "inicio"
 
         self.cmd_pub = self.create_publisher(Twist, "/controller/cmd_vel", 1)
@@ -68,6 +76,13 @@ class JetAutoBridge(Node):
         self.create_subscription(Image, "/depth_cam/rgb/image_raw", self._on_rgb, qos_profile_sensor_data)
         self.create_subscription(UInt16, "/ros_robot_controller/battery", self._on_battery, 10)
         self.create_subscription(ObjectsInfo, "/yolov5/object_detect", self._on_objects, 10)
+        map_qos = QoSProfile(
+            history=HistoryPolicy.KEEP_LAST,
+            depth=1,
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+        )
+        self.create_subscription(OccupancyGrid, "/map", self._on_map, map_qos)
         self.yolo_start = self.create_client(Trigger, "/yolov5/start")
         self.yolo_stop = self.create_client(Trigger, "/yolov5/stop")
 
@@ -135,6 +150,11 @@ class JetAutoBridge(Node):
             self.objects_seq += 1
             self.objects_time = time.monotonic()
 
+    def _on_map(self, msg):
+        with self.state_lock:
+            self.map_msg = msg
+            self.map_time = time.monotonic()
+
     def _fresh(self, timestamp, max_age=2.0):
         return timestamp > 0 and time.monotonic() - timestamp <= max_age
 
@@ -158,6 +178,8 @@ class JetAutoBridge(Node):
         self.cmd_pub.publish(msg)
 
     def stop(self, reason="orden de paro"):
+        with self.state_lock:
+            self.stop_generation += 1
         for _ in range(5):
             self._publish()
             time.sleep(0.03)
@@ -194,6 +216,7 @@ class JetAutoBridge(Node):
                 "lidar_ready": self._fresh(self.scan_time),
                 "camera_ready": self._fresh(self.rgb_time),
                 "depth_ready": self._fresh(self.depth_time),
+                "map_ready": self._fresh(self.map_time, 10.0),
                 "battery_raw": self.battery_mv,
                 "front_clearance_m": self._nearest(1),
                 "rear_clearance_m": self._nearest(-1),
@@ -226,6 +249,7 @@ class JetAutoBridge(Node):
         with self.motion_lock:
             self._motion_precheck()
             with self.state_lock:
+                motion_generation = self.stop_generation
                 start = self.odom.pose.pose
                 x0, y0 = start.position.x, start.position.y
                 yaw0 = yaw_from_quaternion(start.orientation)
@@ -233,6 +257,9 @@ class JetAutoBridge(Node):
             progress = 0.0
             try:
                 while time.monotonic() < deadline:
+                    with self.state_lock:
+                        if self.stop_generation != motion_generation:
+                            raise RuntimeError("Movimiento cancelado por una orden de paro")
                     if not self._is_armed():
                         raise RuntimeError("El permiso de movimiento expiró")
                     clearance = self._nearest(direction)
@@ -274,11 +301,15 @@ class JetAutoBridge(Node):
             if min(filter(lambda v: v is not None, [self._nearest(1), self._nearest(-1)]), default=0) < 0.32:
                 raise RuntimeError("No hay espacio suficiente para girar")
             with self.state_lock:
+                motion_generation = self.stop_generation
                 previous = yaw_from_quaternion(self.odom.pose.pose.orientation)
             accumulated = 0.0
             deadline = time.monotonic() + target / 0.10 + 8.0
             try:
                 while time.monotonic() < deadline:
+                    with self.state_lock:
+                        if self.stop_generation != motion_generation:
+                            raise RuntimeError("Giro cancelado por una orden de paro")
                     if not self._is_armed():
                         raise RuntimeError("El permiso de movimiento expiró")
                     with self.state_lock:
@@ -331,6 +362,54 @@ class JetAutoBridge(Node):
             except Exception:
                 pass
 
+    def map_status(self):
+        with self.state_lock:
+            msg = self.map_msg
+            fresh = self._fresh(self.map_time, 10.0)
+        if msg is None or not fresh:
+            return {"ok": True, "map_ready": False}
+        values = np.asarray(msg.data, dtype=np.int16)
+        return {
+            "ok": True,
+            "map_ready": True,
+            "width": int(msg.info.width),
+            "height": int(msg.info.height),
+            "resolution_m": float(msg.info.resolution),
+            "occupied_cells": int(np.count_nonzero(values >= 65)),
+            "free_cells": int(np.count_nonzero((values >= 0) & (values < 25))),
+            "unknown_cells": int(np.count_nonzero(values < 0)),
+        }
+
+    def save_map(self):
+        with self.state_lock:
+            msg = self.map_msg
+            fresh = self._fresh(self.map_time, 10.0)
+        if msg is None or not fresh:
+            raise RuntimeError("SLAM no ha publicado un mapa reciente")
+
+        os.makedirs(MAP_DIRECTORY, exist_ok=True)
+        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        stem = os.path.join(MAP_DIRECTORY, "mapa_" + timestamp)
+        values = np.asarray(msg.data, dtype=np.int16).reshape(msg.info.height, msg.info.width)
+        image = np.full(values.shape, 205, dtype=np.uint8)
+        image[(values >= 0) & (values < 25)] = 254
+        image[values >= 65] = 0
+        image = np.flipud(image)
+        if not cv2.imwrite(stem + ".png", image):
+            raise RuntimeError("No se pudo escribir la imagen del mapa")
+        if not cv2.imwrite(stem + ".pgm", image):
+            raise RuntimeError("No se pudo escribir el mapa PGM")
+
+        origin = msg.info.origin
+        yaw = yaw_from_quaternion(origin.orientation)
+        with open(stem + ".yaml", "w", encoding="utf-8") as stream:
+            stream.write("image: %s\n" % os.path.basename(stem + ".pgm"))
+            stream.write("mode: trinary\n")
+            stream.write("resolution: %.9f\n" % msg.info.resolution)
+            stream.write("origin: [%.9f, %.9f, %.9f]\n" % (origin.position.x, origin.position.y, yaw))
+            stream.write("negate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.25\n")
+        return {"ok": True, "png": stem + ".png", "pgm": stem + ".pgm", "yaml": stem + ".yaml"}
+
 
 BRIDGE = None
 
@@ -361,6 +440,8 @@ class ApiHandler(BaseHTTPRequestHandler):
                 self._send(200, BRIDGE.see())
             except Exception as exc:
                 self._send(503, {"ok": False, "error": str(exc)})
+        elif self.path == "/map/status":
+            self._send(200, BRIDGE.map_status())
         else:
             self._send(404, {"ok": False, "error": "Ruta inexistente"})
 
@@ -377,6 +458,8 @@ class ApiHandler(BaseHTTPRequestHandler):
                 result = BRIDGE.move(body["distance_m"], body.get("speed_mps", 0.10))
             elif self.path == "/turn":
                 result = BRIDGE.turn(body["degrees"], body.get("speed_rps", 0.35))
+            elif self.path == "/map/save":
+                result = BRIDGE.save_map()
             else:
                 self._send(404, {"ok": False, "error": "Ruta inexistente"})
                 return

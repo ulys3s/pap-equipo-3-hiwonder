@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Bot Telegram restringido para el JetAuto PAP."""
+
+import json
+import logging
+import os
+import re
+import subprocess
+import time
+import unicodedata
+import urllib.parse
+import urllib.request
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+
+
+TOKEN_FILE = os.environ.get("PAP_TELEGRAM_TOKEN_FILE", "/home/ulisex/.config/openclaw/telegram-token")
+ALLOWED_USERS = {
+    int(value) for value in os.environ.get("PAP_TELEGRAM_ALLOWED_USERS", "").split(",") if value.strip()
+}
+OPENCLAW_BIN = os.environ.get(
+    "PAP_OPENCLAW_BIN", "/home/ulisex/.nvm/versions/node/v22.23.2/bin/openclaw"
+)
+CLASS_NAMES = {
+    "person": "persona", "backpack": "mochila", "tv": "pantalla",
+    "chair": "silla", "bottle": "botella", "cup": "taza",
+    "laptop": "computadora portátil", "cell phone": "teléfono",
+    "book": "libro", "clock": "reloj", "dog": "perro", "cat": "gato",
+}
+
+
+def normalize(text):
+    text = unicodedata.normalize("NFKD", text.lower())
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9.,/ -]+", " ", text).strip()
+
+
+def numeric_value(text, units):
+    match = re.search(r"(-?\d+(?:[.,]\d+)?)\s*(?:" + units + r")", text)
+    return float(match.group(1).replace(",", ".")) if match else None
+
+
+def robot_call(*arguments):
+    proc = subprocess.run(
+        ["/usr/local/bin/jetautoctl", *map(str, arguments)],
+        text=True, capture_output=True, timeout=110, check=False,
+    )
+    try:
+        return json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        return {"ok": False, "error": proc.stderr.strip() or "respuesta inválida del robot"}
+
+
+def battery_text(raw):
+    if raw is None:
+        return "La lectura de batería todavía no está disponible."
+    volts = raw / 1000.0 if raw > 100 else float(raw)
+    percentage = round(max(0.0, min(100.0, (volts - 10.0) / 2.3 * 100.0)))
+    return f"La batería marca {volts:.2f} voltios, aproximadamente {percentage} por ciento."
+
+
+def status_text(data):
+    if not data.get("ok"):
+        return "No pude leer el estado: " + data.get("error", "error desconocido")
+    parts = [battery_text(data.get("battery_raw"))]
+    parts.append("Software armado" if data.get("armed") else "Software desarmado")
+    parts.append("LiDAR listo" if data.get("lidar_ready") else "LiDAR no disponible")
+    parts.append("cámara lista" if data.get("camera_ready") else "cámara no disponible")
+    parts.append("SLAM listo" if data.get("map_ready") else "SLAM aún sin mapa")
+    return ". ".join(parts) + "."
+
+
+def vision_text(data):
+    if not data.get("ok"):
+        return "No pude consultar la cámara: " + data.get("error", "error desconocido")
+    objects = data.get("objects", [])
+    if not objects:
+        return "La cámara funciona, pero no detecté objetos conocidos."
+    descriptions = []
+    for item in objects[:8]:
+        name = CLASS_NAMES.get(item.get("class"), item.get("class", "objeto"))
+        distance = item.get("distance_m")
+        descriptions.append(name if distance is None else f"{name} a unos {distance:.1f} metros")
+    return "Veo " + ", ".join(descriptions) + "."
+
+
+class TelegramBot:
+    def __init__(self):
+        if not ALLOWED_USERS:
+            raise RuntimeError("PAP_TELEGRAM_ALLOWED_USERS está vacío")
+        with open(TOKEN_FILE, encoding="utf-8") as stream:
+            self.token = stream.read().strip()
+        self.base = f"https://api.telegram.org/bot{self.token}/"
+        self.offset = 0
+        self.workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pap-telegram")
+
+    def api(self, method, fields=None, timeout=45):
+        payload = urllib.parse.urlencode(fields or {}).encode()
+        request = urllib.request.Request(self.base + method, data=payload)
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            result = json.load(response)
+        if not result.get("ok"):
+            raise RuntimeError(str(result))
+        return result.get("result")
+
+    def send(self, chat_id, text):
+        self.api("sendMessage", {"chat_id": chat_id, "text": text[:4000]})
+
+    def send_file(self, chat_id, path, method="sendDocument", field="document", caption=None):
+        boundary = "----pap" + uuid.uuid4().hex
+        parts = []
+        for key, value in (("chat_id", str(chat_id)), ("caption", caption or "")):
+            parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{key}\"\r\n\r\n{value}\r\n".encode())
+        filename = os.path.basename(path)
+        parts.append(
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"; filename=\"{filename}\"\r\nContent-Type: application/octet-stream\r\n\r\n".encode()
+        )
+        with open(path, "rb") as stream:
+            parts.append(stream.read())
+        parts.append(f"\r\n--{boundary}--\r\n".encode())
+        request = urllib.request.Request(self.base + method, data=b"".join(parts))
+        request.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
+        with urllib.request.urlopen(request, timeout=60) as response:
+            result = json.load(response)
+        if not result.get("ok"):
+            raise RuntimeError(str(result))
+
+    def general_answer(self, text):
+        prompt = "Responde en español, de manera breve y sin usar herramientas: " + text
+        proc = subprocess.run(
+            [OPENCLAW_BIN, "agent", "--agent", "main", "--session-id", "pap-telegram-local",
+             "--message", prompt, "--thinking", "off", "--timeout", "150", "--json"],
+            text=True, capture_output=True, timeout=165, check=False,
+            env={**os.environ, "HOME": "/home/ulisex"},
+        )
+        raw = proc.stdout.strip()
+        data = json.loads(raw[raw.find("{"):])
+        answer = " ".join(item.get("text", "") for item in data.get("result", {}).get("payloads", []))
+        return answer.strip() or "No obtuve una respuesta del modelo local."
+
+    def handle(self, chat_id, user_id, text):
+        try:
+            clean = normalize(text)
+            if clean in ("/start", "/ayuda", "ayuda"):
+                self.send(chat_id, "JetAuto PAP listo. Puedes preguntar: estado, batería, qué ves, envíame el mapa, avanza N metros, gira N grados o detente.")
+                return
+            if any(word in clean for word in ("detente", "alto", "para robot", "/stop")):
+                robot_call("stop")
+                self.send(chat_id, "Robot detenido.")
+                return
+            if "bateria" in clean:
+                self.send(chat_id, battery_text(robot_call("status").get("battery_raw")))
+                return
+            if "estado" in clean or "sensores" in clean:
+                self.send(chat_id, status_text(robot_call("status")))
+                return
+            if any(phrase in clean for phrase in ("que ves", "que estas viendo", "ves algo")):
+                self.send(chat_id, vision_text(robot_call("see")))
+                return
+            if "mapa" in clean or "mapeo" in clean or clean == "/mapa":
+                self.send(chat_id, "Guardando el mapa SLAM actual…")
+                result = robot_call("map-save")
+                if not result.get("ok"):
+                    self.send(chat_id, "No pude guardar el mapa: " + result.get("error", "error desconocido"))
+                    return
+                self.send_file(chat_id, result["png"], method="sendPhoto", field="photo", caption="Mapa SLAM actual")
+                self.send_file(chat_id, result["yaml"], caption="Metadatos ROS del mapa")
+                return
+
+            distance = numeric_value(clean, r"m|metro|metros")
+            if any(word in clean for word in ("avanza", "avanzar", "retrocede", "retroceder")):
+                if distance is None:
+                    self.send(chat_id, "Indica una distancia en metros.")
+                    return
+                if abs(distance) > 2.0:
+                    self.send(chat_id, "Rechazado: el máximo de seguridad es 2 metros por segmento.")
+                    return
+                status = robot_call("status")
+                if not status.get("armed") or not status.get("lidar_ready") or not status.get("odom_ready"):
+                    self.send(chat_id, status_text(status) + " Movimiento bloqueado por seguridad.")
+                    return
+                distance = -abs(distance) if "retroced" in clean else abs(distance)
+                result = robot_call("move", distance)
+                self.send(chat_id, "Movimiento completado." if result.get("ok") else "Movimiento interrumpido: " + result.get("error", "error"))
+                return
+
+            if any(word in clean for word in ("gira", "girar")):
+                degrees = numeric_value(clean, r"grado|grados")
+                if degrees is None:
+                    self.send(chat_id, "Indica el ángulo en grados y la dirección.")
+                    return
+                degrees = -abs(degrees) if "derecha" in clean else abs(degrees)
+                status = robot_call("status")
+                if not status.get("armed") or not status.get("lidar_ready") or not status.get("odom_ready"):
+                    self.send(chat_id, status_text(status) + " Giro bloqueado por seguridad.")
+                    return
+                result = robot_call("turn", degrees)
+                self.send(chat_id, "Giro completado." if result.get("ok") else "Giro interrumpido: " + result.get("error", "error"))
+                return
+
+            self.send(chat_id, self.general_answer(text))
+        except Exception:
+            logging.exception("Falló la petición de Telegram del usuario %s", user_id)
+            try:
+                self.send(chat_id, "No pude completar la petición. El robot permanece en estado seguro.")
+            except Exception:
+                logging.exception("Tampoco se pudo enviar el aviso de error")
+
+    def run(self):
+        logging.info("Bot PAP iniciado para %d usuario(s) autorizado(s)", len(ALLOWED_USERS))
+        while True:
+            try:
+                updates = self.api("getUpdates", {"offset": self.offset, "timeout": 30}, timeout=40)
+                for update in updates:
+                    self.offset = max(self.offset, int(update["update_id"]) + 1)
+                    message = update.get("message") or update.get("edited_message") or {}
+                    sender = message.get("from", {})
+                    user_id = int(sender.get("id", 0))
+                    chat_id = message.get("chat", {}).get("id")
+                    text = message.get("text")
+                    if not chat_id or not text:
+                        continue
+                    if user_id not in ALLOWED_USERS:
+                        logging.warning("Mensaje rechazado de Telegram user_id=%s", user_id)
+                        continue
+                    if any(word in normalize(text) for word in ("detente", "alto", "para robot", "/stop")):
+                        robot_call("stop")
+                        self.send(chat_id, "Robot detenido.")
+                    else:
+                        self.workers.submit(self.handle, chat_id, user_id, text)
+            except Exception:
+                logging.exception("Error de long polling; reintento")
+                time.sleep(5)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    TelegramBot().run()

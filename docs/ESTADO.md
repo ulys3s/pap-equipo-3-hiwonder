@@ -18,6 +18,16 @@ Fecha de corte: 10 de septiembre de 2026.
 | YOLO | Motor `yolov5s.engine` COCO carga en TensorRT; incluye `backpack` |
 | Cámara | Orbbec RGB-D validada; RGB y profundidad publican correctamente |
 | Voz | Vosk español y eSpeak-NG instalados; servicio automático activo |
+| Wi-Fi USB | Edimax EW-7611ULB reconocido como RTL8723BU; módulo compilado para kernel Tegra |
+| SLAM | `slam_toolbox` activo; exportación PNG/PGM/YAML validada |
+| Telegram | Puente determinista privado activo; envío de mapa y batería validado |
+
+## Batería
+
+HiWonder especifica una batería de 11.1 V/6000 mAh, aproximadamente 12.3 V al
+terminar la carga y alarma debajo de 10 V. El porcentaje mostrado es una
+estimación lineal entre 10.0 y 12.3 V; bajo carga puede variar y no sustituye un
+medidor de estado de carga.
 
 ## Cámara
 
@@ -40,9 +50,9 @@ solo atiende preguntas conversacionales. Las palabras `alto`, `detente`,
 2. Validar `jetautoctl see` con una mochila real.
 3. Validar sectores frontal/trasero del LIDAR y umbral de paro.
 4. Hacer pruebas físicas graduales: 0.25 m, 90°, 1 m y retorno.
-5. Configurar SLAM/Nav2, guardado de mapa y exportación PNG/YAML.
-6. Activar Telegram por long polling con token fuera del repositorio y lista
-   explícita de `chat_id` autorizados.
+5. Recorrer el cuarto de forma supervisada para completar el mapa SLAM.
+6. Validar preguntas generales y movimiento seguro desde el chat de Telegram.
+7. Conectar `wlan1` a ITESO Segura con credenciales ingresadas localmente.
 
 ## Criterios de aceptación
 

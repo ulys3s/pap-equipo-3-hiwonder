@@ -16,11 +16,13 @@ install -m 0755 "$script_dir/restore-hiwonder-factory.sh" /opt/pap-robot/
 install -m 0644 "$script_dir/pap-robot-core.service" /etc/systemd/system/
 install -m 0644 "$script_dir/pap-yolo.service" /etc/systemd/system/
 install -m 0644 "$script_dir/pap-jetauto-bridge.service" /etc/systemd/system/
+install -m 0644 "$script_dir/pap-slam.service" /etc/systemd/system/
+install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot/maps
 
 systemctl daemon-reload
 systemctl disable --now start_app_node.service || true
-systemctl enable pap-robot-core.service pap-yolo.service pap-jetauto-bridge.service
+systemctl enable pap-robot-core.service pap-yolo.service pap-jetauto-bridge.service pap-slam.service
 systemctl restart pap-robot-core.service
-systemctl start pap-yolo.service pap-jetauto-bridge.service
+systemctl start pap-yolo.service pap-slam.service pap-jetauto-bridge.service
 
 echo "Modo PAP instalado con cámara RGB-D Orbbec."
