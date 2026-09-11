@@ -35,6 +35,8 @@ TELEGRAM_CHAT_IDS = tuple(
     if value.strip()
 )
 WAKE_PHRASES = ("hola robot", "ola robot", "oye robot", "oye robó", "hey robot")
+WAKE_FIRST_WORDS = {"hola", "ola", "oye", "oiga", "cuando"}
+WAKE_SECOND_WORDS = {"robot", "robo", "roto", "robó", "ruth", "rut"}
 STOP_PHRASES = ("alto", "detente", "emergencia", "para robot", "parate robot")
 LISTEN_WINDOW_SECONDS = 9.0
 MAX_SPOKEN_CHARS = 650
@@ -73,6 +75,21 @@ def contains_phrase(text, phrases):
     return any(" " + phrase + " " in padded for phrase in phrases)
 
 
+def extract_wake_command(text):
+    """Return (heard_wake_word, command), tolerating common Vosk substitutions."""
+    normalized = normalize(text)
+    for phrase in WAKE_PHRASES:
+        position = normalized.find(phrase)
+        if position >= 0:
+            return True, normalized[position + len(phrase):].strip()
+    words = normalized.split()
+    for index in range(len(words) - 1):
+        first, second = words[index], words[index + 1]
+        if first in WAKE_FIRST_WORDS and (second in WAKE_SECOND_WORDS or second.startswith("rob")):
+            return True, " ".join(words[index + 2:]).strip()
+    return False, ""
+
+
 def requested_target(text):
     for spanish, coco_name in TARGET_ALIASES.items():
         if re.search(r"\b" + re.escape(spanish) + r"\b", text):
@@ -97,6 +114,8 @@ class VoiceAssistant:
         self.speaking = threading.Event()
         self.speech_lock = threading.Lock()
         self.listen_until = 0.0
+        self.pending_command = None
+        self.pending_until = 0.0
         self.last_emergency = 0.0
 
     def speak(self, text):
@@ -264,6 +283,14 @@ class VoiceAssistant:
             "que ves", "que vez", "que estas viendo", "que esta viendo",
             "mira alrededor", "ves algo", "vez algo",
         ))
+        if any(phrase in text for phrase in ("que puedes hacer", "que sabes hacer", "ayuda", "comandos")):
+            self.speak(
+                "Puedo responder preguntas, revisar batería y sensores, describir lo que veo, "
+                "enviar fotos y mapas por Telegram, moverme distancias limitadas, girar, "
+                "buscar objetos y hacer un barrido S L A M local. El movimiento requiere "
+                "armado temporal, lidar disponible y batería segura."
+            )
+            return True
         if wants_photo or wants_vision:
             if wants_photo or wants_telegram:
                 result = self.run_robot("snapshot")
@@ -280,7 +307,7 @@ class VoiceAssistant:
                 return True
             self.speak(self.describe_vision(self.run_robot("see")))
             return True
-        if any(word in text for word in ("estado", "sensores", "bateria")):
+        if any(word in text for word in ("estado", "sensores", "bateria", "bacteria")):
             self.speak(self.describe_status(self.run_robot("status")))
             return True
         wants_search = any(word in text for word in ("busca", "buscar", "encuentra", "encontrar", "localiza"))
@@ -363,12 +390,14 @@ class VoiceAssistant:
 
         distance = self.number_near_unit(text, r"m|metro|metros")
         wants_move = any(word in text for word in (
-            "avanza", "avanzar", "avanzo", "avanso", "adelante",
+            "avanza", "avanzar", "avance", "avanzo", "avanso", "adelante",
             "retrocede", "retroceder", "retrocedo", "atras",
         ))
         if wants_move:
             if distance is None:
-                self.speak("Indica la distancia en metros.")
+                self.pending_command = text
+                self.pending_until = time.monotonic() + LISTEN_WINDOW_SECONDS
+                self.speak("¿Qué distancia en metros?")
                 return True
             status = self.run_robot("status")
             if not status.get("armed") or not status.get("lidar_ready") or not status.get("odom_ready"):
@@ -396,7 +425,9 @@ class VoiceAssistant:
             if degrees is None and "vuelta completa" in text:
                 degrees = 360.0
             if degrees is None:
-                self.speak("Indica el giro en grados y la dirección.")
+                self.pending_command = text
+                self.pending_until = time.monotonic() + LISTEN_WINDOW_SECONDS
+                self.speak("¿Cuántos grados y hacia qué dirección?")
                 return True
             degrees = -abs(degrees) if "derecha" in text else abs(degrees)
             status = self.run_robot("status")
@@ -427,20 +458,30 @@ class VoiceAssistant:
         if contains_phrase(normalized, STOP_PHRASES):
             self.emergency_stop()
             self.listen_until = 0.0
+            self.pending_command = None
+            self.pending_until = 0.0
             return
         if partial or self.speaking.is_set():
             return
 
-        for phrase in WAKE_PHRASES:
-            position = normalized.find(phrase)
-            if position >= 0:
-                command = normalized[position + len(phrase):].strip()
-                if command:
-                    self.enqueue(command)
-                else:
-                    self.listen_until = time.monotonic() + LISTEN_WINDOW_SECONDS
-                    threading.Thread(target=self.speak, args=("Te escucho.",), daemon=True).start()
-                return
+        heard_wake, command = extract_wake_command(normalized)
+        if heard_wake:
+            if command:
+                self.enqueue(command)
+            else:
+                self.listen_until = time.monotonic() + LISTEN_WINDOW_SECONDS
+                threading.Thread(target=self.speak, args=("Te escucho.",), daemon=True).start()
+            return
+
+        if self.pending_command and time.monotonic() < self.pending_until:
+            command = self.pending_command + " " + normalized
+            self.pending_command = None
+            self.pending_until = 0.0
+            self.enqueue(command)
+            return
+        if self.pending_command:
+            self.pending_command = None
+            self.pending_until = 0.0
 
         if time.monotonic() < self.listen_until:
             self.listen_until = 0.0
