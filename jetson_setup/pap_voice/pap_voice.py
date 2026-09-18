@@ -287,7 +287,8 @@ class VoiceAssistant:
             self.speak(
                 "Puedo responder preguntas, revisar batería y sensores, describir lo que veo, "
                 "enviar fotos y mapas por Telegram, moverme distancias limitadas, girar, "
-                "buscar objetos y hacer un barrido S L A M local. El movimiento requiere "
+                "buscar objetos, hacer un barrido S L A M local y mapear el laboratorio. "
+                "El movimiento requiere "
                 "armado temporal, lidar disponible y batería segura."
             )
             return True
@@ -342,6 +343,45 @@ class VoiceAssistant:
                     self.speak(description + " No pude enviar la foto: " + str(exc))
             else:
                 self.speak("No encontré " + target_spanish + " dentro del límite seguro.")
+            return True
+        explore_request = any(phrase in text for phrase in (
+            "mapea el laboratorio", "mapear el laboratorio",
+            "haz un mapa del laboratorio", "hacer un mapa del laboratorio",
+            "explora el laboratorio", "explorar el laboratorio",
+            "slam del laboratorio", "slam de este laboratorio",
+            "mapea este cuarto", "explora este cuarto",
+        ))
+        if explore_request:
+            status = self.run_robot("status")
+            if not status.get("armed"):
+                self.speak("El mapeo autónomo está bloqueado. Primero debes armarme presencialmente desde una terminal.")
+                return True
+            if not status.get("lidar_ready") or not status.get("odom_ready"):
+                self.speak(self.describe_status(status) + " No iniciaré el recorrido por seguridad.")
+                return True
+            self.speak(
+                "Iniciaré el mapeo del laboratorio en segmentos cortos con evasión lidar. "
+                "Puedes decir alto para cancelarlo."
+            )
+            result = self.run_robot("explore-slam", "--seconds", 90, "--max-distance", 4.0)
+            if not result.get("ok"):
+                self.speak("Interrumpí el mapeo: " + result.get("error", "error desconocido"))
+                return True
+            summary = (
+                "Mapeo terminado. Recorrí %.2f metros y observé %.1f por ciento del mapa."
+                % (result.get("travelled_m", 0), result.get("known_percent", 0))
+            )
+            try:
+                self.queue_telegram("message", text=summary + " " + result.get("finish_reason", ""))
+                self.queue_telegram("photo", result["png"], caption="Mapa SLAM autónomo del laboratorio")
+                self.queue_telegram(
+                    "document", result["archive"],
+                    caption="Paquete ROS: YAML, PGM, PNG original y vista previa.",
+                )
+                self.speak(summary + " Envié el mapa y los archivos a Telegram.")
+            except Exception as exc:
+                logging.exception("No se pudo enviar el mapeo por Telegram")
+                self.speak(summary + " No pude enviarlo a Telegram: " + str(exc))
             return True
         map_scan_request = any(phrase in text for phrase in (
             "haz un slam", "hacer un slam", "slam de la zona", "mapea la zona",

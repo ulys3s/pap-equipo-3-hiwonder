@@ -36,6 +36,12 @@ MIN_INSPECTION_BATTERY_MV = 11000
 MAP_DIRECTORY = "/var/lib/pap-robot/maps"
 CAPTURE_DIRECTORY = "/var/lib/pap-robot/captures"
 MAP_PREVIEW_MAX_PX = 1200
+EXPLORE_MIN_SECONDS = 30
+EXPLORE_MAX_SECONDS = 140
+EXPLORE_DEFAULT_SECONDS = 90
+EXPLORE_MAX_DISTANCE_M = 6.0
+EXPLORE_SEGMENT_M = 0.25
+EXPLORE_FRONT_CLEAR_M = 0.75
 
 
 def clamp(value, low, high):
@@ -74,6 +80,7 @@ class JetAutoBridge(Node):
         self.map_time = 0.0
         self.armed_until = 0.0
         self.stop_generation = 0
+        self.mission_cancel = threading.Event()
         self.last_stop_reason = "inicio"
 
         self.cmd_pub = self.create_publisher(Twist, "/controller/cmd_vel", 1)
@@ -212,7 +219,9 @@ class JetAutoBridge(Node):
         msg.angular.z = float(angular)
         self.cmd_pub.publish(msg)
 
-    def stop(self, reason="orden de paro"):
+    def stop(self, reason="orden de paro", cancel_mission=True):
+        if cancel_mission:
+            self.mission_cancel.set()
         with self.state_lock:
             self.stop_generation += 1
         for _ in range(5):
@@ -220,6 +229,24 @@ class JetAutoBridge(Node):
             time.sleep(0.03)
         self.last_stop_reason = reason
         return {"ok": True, "stopped": True, "reason": reason}
+
+    def _sector_clearance(self, center_degrees, half_width_degrees=30.0):
+        """Return nearest valid LiDAR return in an angular sector."""
+        with self.state_lock:
+            scan = self.scan
+            fresh = self._fresh(self.scan_time)
+        if scan is None or not fresh:
+            return None
+        center = math.radians(float(center_degrees))
+        half_width = math.radians(float(half_width_degrees))
+        values = []
+        for index, value in enumerate(scan.ranges):
+            if not math.isfinite(value) or value <= scan.range_min:
+                continue
+            angle = scan.angle_min + index * scan.angle_increment
+            if abs(angle_delta(angle, center)) <= half_width:
+                values.append(float(value))
+        return min(values) if values else float(scan.range_max)
 
     def _nearest(self, direction):
         with self.state_lock:
@@ -330,7 +357,7 @@ class JetAutoBridge(Node):
                     progress = direction * (dx * math.cos(yaw0) + dy * math.sin(yaw0))
                     remaining = abs(distance_m) - progress
                     if remaining <= 0.025:
-                        self.stop("distancia completada")
+                        self.stop("distancia completada", cancel_mission=False)
                         return {"ok": True, "distance_requested_m": distance_m, "distance_measured_m": round(direction * progress, 3)}
                     linear = direction * min(speed_mps, max(0.05, remaining * 0.6))
                     correction = clamp(-1.2 * angle_delta(yaw, yaw0), -0.18, 0.18)
@@ -341,7 +368,7 @@ class JetAutoBridge(Node):
                 self.stop(str(exc))
                 raise
             finally:
-                self.stop(self.last_stop_reason)
+                self.stop(self.last_stop_reason, cancel_mission=False)
 
     def turn(self, degrees, speed_rps=0.35):
         degrees = float(degrees)
@@ -376,7 +403,7 @@ class JetAutoBridge(Node):
                     accumulated += direction * delta
                     remaining = target - accumulated
                     if remaining <= math.radians(2.0):
-                        self.stop("giro completado")
+                        self.stop("giro completado", cancel_mission=False)
                         return {"ok": True, "degrees_requested": degrees, "degrees_measured": round(direction * math.degrees(accumulated), 1)}
                     angular = direction * min(speed_rps, max(0.15, remaining * 0.7))
                     self._publish(0.0, angular)
@@ -386,7 +413,7 @@ class JetAutoBridge(Node):
                 self.stop(str(exc))
                 raise
             finally:
-                self.stop(self.last_stop_reason)
+                self.stop(self.last_stop_reason, cancel_mission=False)
 
     def _call_trigger(self, client, timeout=3.0):
         if not client.wait_for_service(timeout_sec=timeout):
@@ -602,6 +629,104 @@ class JetAutoBridge(Node):
         saved["observations"] = observations
         return saved
 
+    def explore_slam(self, duration_s=EXPLORE_DEFAULT_SECONDS, max_distance_m=4.0):
+        """Build a map with a bounded reactive LiDAR exploration.
+
+        This is deliberately conservative: it advances in 25 cm segments, chooses
+        the clearer side when it meets an obstacle, and preserves the existing
+        arming, battery, odometry and LiDAR interlocks on every segment.
+        """
+        duration_s = int(clamp(int(duration_s), EXPLORE_MIN_SECONDS, EXPLORE_MAX_SECONDS))
+        max_distance_m = clamp(float(max_distance_m), 0.5, EXPLORE_MAX_DISTANCE_M)
+        with self.state_lock:
+            battery_mv = self.battery_mv
+            armed_remaining = max(0.0, self.armed_until - time.monotonic())
+        if battery_mv is None or battery_mv < MIN_INSPECTION_BATTERY_MV:
+            raise RuntimeError("Se requieren al menos 11.0 V para iniciar el mapeo autónomo")
+        self._motion_precheck()
+        if armed_remaining < duration_s + 10:
+            raise RuntimeError(
+                "El armado restante debe superar %d segundos para este mapeo" % (duration_s + 10)
+            )
+
+        self.mission_cancel.clear()
+        started = time.monotonic()
+        travelled = 0.0
+        segments = 0
+        turns = 0
+        turn_degrees = 0.0
+        last_turn = -1.0
+        interrupted = False
+        finish_reason = "límite de tiempo alcanzado"
+        warning = None
+
+        try:
+            while time.monotonic() - started < duration_s and travelled < max_distance_m:
+                if self.mission_cancel.is_set():
+                    interrupted = True
+                    finish_reason = "cancelado por una orden de paro"
+                    break
+                self._motion_precheck()
+                with self.state_lock:
+                    current_battery = self.battery_mv
+                if current_battery is None or current_battery < MIN_INSPECTION_BATTERY_MV:
+                    interrupted = True
+                    finish_reason = "batería por debajo de 11.0 V"
+                    break
+
+                front = self._sector_clearance(0, 28)
+                left = self._sector_clearance(90, 32)
+                right = self._sector_clearance(-90, 32)
+                if front is None or left is None or right is None:
+                    raise RuntimeError("Se perdió el LiDAR durante el mapeo")
+
+                if front >= EXPLORE_FRONT_CLEAR_M:
+                    segment = min(EXPLORE_SEGMENT_M, max_distance_m - travelled)
+                    moved = self.move(segment, speed_mps=0.07)
+                    measured = abs(float(moved.get("distance_measured_m", segment)))
+                    travelled += measured
+                    segments += 1
+                    continue
+
+                # Prefer the side with more free space. Alternate when both are
+                # effectively equal so that the robot does not oscillate in place.
+                if max(left, right) < 0.58:
+                    degrees = 180.0 if last_turn < 0 else -180.0
+                elif abs(left - right) < 0.15:
+                    degrees = 80.0 if last_turn < 0 else -80.0
+                else:
+                    degrees = 80.0 if left > right else -80.0
+                self.turn(degrees, speed_rps=0.20)
+                last_turn = degrees
+                turn_degrees += abs(degrees)
+                turns += 1
+
+            if travelled >= max_distance_m:
+                finish_reason = "límite de distancia alcanzado"
+        except Exception as exc:
+            interrupted = True
+            finish_reason = str(exc)
+            warning = str(exc)
+        finally:
+            self.stop("mapeo autónomo terminado", cancel_mission=False)
+
+        # Give SLAM time to incorporate the last scan before writing artifacts.
+        time.sleep(1.5)
+        saved = self.save_map()
+        saved.update({
+            "exploration": "reactive_lidar",
+            "duration_s": round(time.monotonic() - started, 1),
+            "travelled_m": round(travelled, 3),
+            "segments": segments,
+            "turns": turns,
+            "turn_degrees": round(turn_degrees, 1),
+            "interrupted": interrupted,
+            "finish_reason": finish_reason,
+        })
+        if warning:
+            saved["warning"] = warning
+        return saved
+
     def map_status(self):
         with self.state_lock:
             msg = self.map_msg
@@ -758,6 +883,11 @@ class ApiHandler(BaseHTTPRequestHandler):
                 result = BRIDGE.save_map()
             elif self.path == "/inspect/local":
                 result = BRIDGE.inspect_local()
+            elif self.path == "/explore/slam":
+                result = BRIDGE.explore_slam(
+                    body.get("duration_s", EXPLORE_DEFAULT_SECONDS),
+                    body.get("max_distance_m", 4.0),
+                )
             elif self.path == "/search/local":
                 result = BRIDGE.search_local(body["target"])
             elif self.path == "/search/forward":

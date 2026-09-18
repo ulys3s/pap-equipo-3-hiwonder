@@ -18,8 +18,14 @@ Comandos de archivos:
 - “Avanza hasta encontrar una mochila” busca en segmentos de 25 cm, con un
   límite total de 2 m y paro por LiDAR.
 - “Haz un SLAM de la zona y envíalo” ejecuta una inspección giratoria local y
-  entrega la vista previa y el paquete ROS. No sustituye una exploración Nav2
-  completa de espacios fuera del alcance actual del LiDAR.
+  entrega la vista previa y el paquete ROS.
+- `/explorar` o “mapea el laboratorio” ejecuta una exploración reactiva acotada:
+  hasta 90 segundos o 4 m, avance en segmentos de 25 cm, elección del lado más
+  libre con LiDAR y envío automático de la vista previa y el ZIP ROS. Requiere
+  `jetautoctl arm --seconds 180`, al menos 11.0 V y se cancela con `/stop`.
+
+La exploración reactiva sirve para levantar un mapa de un espacio despejado y
+supervisado; no sustituye planificación de fronteras con Nav2 en áreas complejas.
 
 El token se reutiliza desde el archivo privado creado por
 `configure-telegram.sh`; no forma parte del repositorio.

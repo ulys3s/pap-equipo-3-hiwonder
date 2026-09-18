@@ -40,6 +40,9 @@ def main():
     sub.add_parser("map-status")
     sub.add_parser("map-save")
     sub.add_parser("inspect-local")
+    explore = sub.add_parser("explore-slam")
+    explore.add_argument("--seconds", type=int, default=90)
+    explore.add_argument("--max-distance", type=float, default=4.0)
     search = sub.add_parser("search")
     search.add_argument("target")
     find_forward = sub.add_parser("find-forward")
@@ -69,6 +72,11 @@ def main():
         return request("POST", "/map/save", {})
     if args.command == "inspect-local":
         return request("POST", "/inspect/local", {})
+    if args.command == "explore-slam":
+        return request(
+            "POST", "/explore/slam",
+            {"duration_s": args.seconds, "max_distance_m": args.max_distance},
+        )
     if args.command == "search":
         return request("POST", "/search/local", {"target": args.target})
     if args.command == "find-forward":

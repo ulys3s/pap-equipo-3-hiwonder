@@ -15,9 +15,13 @@ Ejemplos:
 - “Hola robot, busca una mochila.”
 - “Hola robot, avanza hasta encontrar una mochila, máximo un metro.”
 - “Hola robot, haz un SLAM de la zona y envíalo por Telegram.”
+- “Hola robot, mapea el laboratorio.” inicia el recorrido reactivo acotado y
+  envía automáticamente el mapa y el paquete ROS a Telegram.
 - “Hola robot, ¿cuál es el estado de tus sensores?”
 - “Hola robot” y, después de “Te escucho”, una pregunta general.
 - “Detente”.
 
-El movimiento seguirá bloqueado hasta ejecutar manualmente `jetautoctl arm` y
-requiere odometría y LiDAR activos. Telegram también requiere Internet.
+El movimiento seguirá bloqueado hasta ejecutar manualmente
+`jetautoctl arm --seconds 180` y requiere odometría, LiDAR, al menos 11.0 V y
+supervisión del área. Telegram también requiere Internet. “Alto” o `/stop`
+cancela también un mapeo que esté en curso.

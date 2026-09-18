@@ -17,7 +17,8 @@ español mediante OpenClaw y Ollama.
 - YOLOv5 TensorRT incluido por HiWonder: carga correctamente.
 - Cámara Orbbec Astra Pro Plus RGB-D y YOLO: validados en un arranque en frío.
 - Voz en español: instalada con Vosk, eSpeak-NG y rutas deterministas seguras.
-- Telegram: bot privado con estado, batería, visión, mapa, paro e inspección local.
+- Telegram: bot privado con estado, batería, visión, mapa, paro, inspección local
+  y mapeo reactivo autónomo acotado por LiDAR.
 - SLAM: ZIP ROS completo y vista previa legible; corregida la deriva estática del EKF.
 - Wi-Fi USB Edimax: `wlan1` escanea ITESO Segura; falta ingresar credenciales 802.1X.
 - Recorrido completo del cuarto y pruebas físicas: pendientes.

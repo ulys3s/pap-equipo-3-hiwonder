@@ -222,9 +222,9 @@ class TelegramBot:
             if clean in ("/start", "/ayuda", "ayuda"):
                 self.send(
                     chat_id,
-                    "JetAuto PAP listo. Comandos: /foto, /mapa, /estado y /stop. "
+                    "JetAuto PAP listo. Comandos: /foto, /mapa, /explorar, /estado y /stop. "
                     "También puedes escribir: qué ves, envíame el mapa SLAM, batería, "
-                    "avanza N metros, gira N grados o detente.",
+                    "mapea el laboratorio, avanza N metros, gira N grados o detente.",
                 )
                 return
             if any(word in clean for word in ("detente", "alto", "para robot", "/stop")):
@@ -284,6 +284,52 @@ class TelegramBot:
                     self.send_file(chat_id, result["path"], method="sendPhoto", field="photo", caption=caption)
                 else:
                     self.send(chat_id, f"No encontré {target_spanish} dentro del límite seguro de búsqueda.")
+                return
+            explore_request = clean in ("/explorar", "/slam_lab") or any(
+                phrase in clean for phrase in (
+                    "mapea el laboratorio", "mapear el laboratorio",
+                    "haz un mapa del laboratorio", "hacer un mapa del laboratorio",
+                    "explora el laboratorio", "explorar el laboratorio",
+                    "slam del laboratorio", "slam de este laboratorio",
+                    "mapea este cuarto", "explora este cuarto",
+                )
+            )
+            if explore_request:
+                status = robot_call("status")
+                if not status.get("armed"):
+                    self.send(
+                        chat_id,
+                        "El mapeo autónomo está bloqueado. Debes armar el robot presencialmente "
+                        "con: jetautoctl arm --seconds 180",
+                    )
+                    return
+                if not status.get("lidar_ready") or not status.get("odom_ready"):
+                    self.send(chat_id, status_text(status) + " No iniciaré el recorrido por seguridad.")
+                    return
+                self.send(
+                    chat_id,
+                    "Iniciaré un mapeo autónomo conservador: hasta 90 segundos o 4 metros, "
+                    "en segmentos de 25 cm con evasión LiDAR. Puedes cancelarlo con /stop.",
+                )
+                result = robot_call("explore-slam", "--seconds", 90, "--max-distance", 4.0)
+                if not result.get("ok"):
+                    self.send(chat_id, "Mapeo interrumpido: " + result.get("error", "error desconocido"))
+                    return
+                summary = (
+                    f"Mapeo terminado: {result.get('travelled_m', 0):.2f} m recorridos en "
+                    f"{result.get('duration_s', 0):.0f} s; área observada "
+                    f"{result.get('known_percent', 0):.1f} %. Motivo: "
+                    f"{result.get('finish_reason', 'finalizado')}."
+                )
+                self.send(chat_id, summary)
+                self.send_file(
+                    chat_id, result["png"], method="sendPhoto", field="photo",
+                    caption="Mapa SLAM autónomo del laboratorio",
+                )
+                self.send_file(
+                    chat_id, result["archive"],
+                    caption="Paquete ROS completo: YAML, PGM, PNG original y vista previa.",
+                )
                 return
             map_scan_request = any(phrase in clean for phrase in (
                 "haz un slam", "hacer un slam", "slam de la zona", "mapea la zona",
