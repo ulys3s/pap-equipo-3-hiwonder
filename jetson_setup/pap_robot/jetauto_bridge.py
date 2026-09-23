@@ -4,6 +4,7 @@
 import json
 import math
 import os
+import signal
 import threading
 import time
 import zipfile
@@ -62,7 +63,9 @@ EXPLORE_SPEED_MPS = 0.08
 EXPLORE_FRONTIER_MIN_CELLS = 4
 EXPLORE_FRONTIER_REACHED_M = 0.32
 EXPLORE_FAILED_GOAL_RADIUS_M = 0.55
-EXPLORE_NO_FRONTIER_ROUNDS = 3
+EXPLORE_BLOCKED_GOAL_RETRIES = 3
+# Four planner checks separated by 90-degree observations cover a full turn.
+EXPLORE_NO_FRONTIER_ROUNDS = 4
 POINT_CLOUD_PERIOD_S = 0.8
 POINT_CLOUD_VOXEL_M = 0.05
 POINT_CLOUD_MAX_POINTS = 350000
@@ -70,6 +73,9 @@ LIDAR_YAW_OFFSET_RAD = math.radians(float(os.environ.get("PAP_LIDAR_YAW_DEG", "1
 AUTO_ARM_ON_BOOT = os.environ.get("PAP_AUTO_ARM_ON_BOOT", "0").strip().lower() in (
     "1", "true", "yes", "on",
 )
+RESET_SLAM_ON_EXPLORE = os.environ.get(
+    "PAP_RESET_SLAM_ON_EXPLORE", "1"
+).strip().lower() in ("1", "true", "yes", "on")
 
 
 def clamp(value, low, high):
@@ -93,6 +99,8 @@ class JetAutoBridge(Node):
         self.motion_lock = threading.Lock()
         self.odom = None
         self.odom_time = 0.0
+        self.motion_odom = None
+        self.motion_odom_time = 0.0
         self.scan = None
         self.scan_time = 0.0
         self.depth = None
@@ -120,6 +128,7 @@ class JetAutoBridge(Node):
 
         self.cmd_pub = self.create_publisher(Twist, "/controller/cmd_vel", 1)
         self.create_subscription(Odometry, "/odom", self._on_odom, 10)
+        self.create_subscription(Odometry, "/odom_raw", self._on_motion_odom, 10)
         self.create_subscription(LaserScan, "/scan", self._on_scan, qos_profile_sensor_data)
         self.create_subscription(Image, "/depth_cam/depth/image_raw", self._on_depth, qos_profile_sensor_data)
         self.create_subscription(Image, "/depth_cam/rgb/image_raw", self._on_rgb, qos_profile_sensor_data)
@@ -145,6 +154,17 @@ class JetAutoBridge(Node):
         with self.state_lock:
             self.odom = msg
             self.odom_time = time.monotonic()
+
+    def _on_motion_odom(self, msg):
+        """Use command-integrated base odometry for bounded motion feedback.
+
+        The vendor EKF may heavily down-weight angular velocity while moving;
+        odom_raw follows the base controller command and is therefore the proper
+        feedback source for completing a requested relative turn.
+        """
+        with self.state_lock:
+            self.motion_odom = msg
+            self.motion_odom_time = time.monotonic()
 
     def _on_scan(self, msg):
         with self.state_lock:
@@ -382,6 +402,7 @@ class JetAutoBridge(Node):
                 "armed_seconds_remaining": armed_remaining,
                 "auto_arm_on_boot": self.auto_arm_on_boot,
                 "odom_ready": self._fresh(self.odom_time),
+                "motion_odom_ready": self._fresh(self.motion_odom_time),
                 "lidar_ready": self._fresh(self.scan_time),
                 "camera_ready": self._fresh(self.rgb_time),
                 "camera_encoding": self.rgb_encoding,
@@ -407,6 +428,13 @@ class JetAutoBridge(Node):
                     "y_m": round(float(p.y), 3),
                     "yaw_deg": round(math.degrees(yaw_from_quaternion(odom.pose.pose.orientation)), 1),
                 }
+            if self.motion_odom is not None:
+                raw_pose = self.motion_odom.pose.pose
+                result["motion_pose"] = {
+                    "x_m": round(float(raw_pose.position.x), 3),
+                    "y_m": round(float(raw_pose.position.y), 3),
+                    "yaw_deg": round(math.degrees(yaw_from_quaternion(raw_pose.orientation)), 1),
+                }
             return result
 
     def _motion_precheck(self):
@@ -415,6 +443,8 @@ class JetAutoBridge(Node):
         with self.state_lock:
             if not self._fresh(self.odom_time):
                 raise RuntimeError("Odometría no disponible o antigua")
+            if not self._fresh(self.motion_odom_time):
+                raise RuntimeError("Odometría de movimiento no disponible o antigua")
             if not self._fresh(self.scan_time):
                 raise RuntimeError("LIDAR no disponible o antiguo")
             if self.battery_mv is None:
@@ -432,7 +462,7 @@ class JetAutoBridge(Node):
             self._motion_precheck()
             with self.state_lock:
                 motion_generation = self.stop_generation
-                start = self.odom.pose.pose
+                start = self.motion_odom.pose.pose
                 x0, y0 = start.position.x, start.position.y
                 yaw0 = yaw_from_quaternion(start.orientation)
             deadline = time.monotonic() + abs(distance_m) / 0.04 + 8.0
@@ -450,9 +480,9 @@ class JetAutoBridge(Node):
                     if clearance < FRONT_HARD_STOP_M:
                         raise RuntimeError("Obstáculo a %.2f m" % clearance)
                     with self.state_lock:
-                        if not self._fresh(self.odom_time):
+                        if not self._fresh(self.motion_odom_time):
                             raise RuntimeError("Se perdió la odometría")
-                        pose = self.odom.pose.pose
+                        pose = self.motion_odom.pose.pose
                         yaw = yaw_from_quaternion(pose.orientation)
                         dx, dy = pose.position.x - x0, pose.position.y - y0
                     progress = direction * (dx * math.cos(yaw0) + dy * math.sin(yaw0))
@@ -464,7 +494,9 @@ class JetAutoBridge(Node):
                     correction = clamp(-1.2 * angle_delta(yaw, yaw0), -0.18, 0.18)
                     self._publish(linear, correction)
                     time.sleep(0.08)
-                raise RuntimeError("Tiempo máximo excedido")
+                raise RuntimeError(
+                    "Tiempo máximo de avance excedido; progreso %.3f m" % progress
+                )
             except Exception as exc:
                 self.stop(str(exc))
                 raise
@@ -485,7 +517,7 @@ class JetAutoBridge(Node):
                 raise RuntimeError("No hay espacio suficiente para girar")
             with self.state_lock:
                 motion_generation = self.stop_generation
-                previous = yaw_from_quaternion(self.odom.pose.pose.orientation)
+                previous = yaw_from_quaternion(self.motion_odom.pose.pose.orientation)
             accumulated = 0.0
             deadline = time.monotonic() + target / 0.10 + 8.0
             try:
@@ -496,9 +528,9 @@ class JetAutoBridge(Node):
                     if not self._is_armed():
                         raise RuntimeError("El permiso de movimiento expiró")
                     with self.state_lock:
-                        if not self._fresh(self.odom_time):
+                        if not self._fresh(self.motion_odom_time):
                             raise RuntimeError("Se perdió la odometría")
-                        current = yaw_from_quaternion(self.odom.pose.pose.orientation)
+                        current = yaw_from_quaternion(self.motion_odom.pose.pose.orientation)
                     delta = angle_delta(current, previous)
                     previous = current
                     accumulated += direction * delta
@@ -509,7 +541,10 @@ class JetAutoBridge(Node):
                     angular = direction * min(speed_rps, max(0.15, remaining * 0.7))
                     self._publish(0.0, angular)
                     time.sleep(0.06)
-                raise RuntimeError("Tiempo máximo excedido")
+                raise RuntimeError(
+                    "Tiempo máximo de giro excedido; medidos %.1f de %.1f grados"
+                    % (direction * math.degrees(accumulated), degrees)
+                )
             except Exception as exc:
                 self.stop(str(exc))
                 raise
@@ -740,6 +775,68 @@ class JetAutoBridge(Node):
         p = transform.transform.translation
         return float(p.x), float(p.y), yaw_from_quaternion(transform.transform.rotation)
 
+    def _reset_slam_session(self):
+        """Start every autonomous exploration with a new SLAM pose graph.
+
+        Saved map files are preserved. Only the in-memory graph and the RGB-D
+        point cloud used by the next mission are reset, so a bad or completed
+        previous map cannot make a new mission stop immediately.
+        """
+        if not RESET_SLAM_ON_EXPLORE:
+            return
+        self.stop("reinicio de sesión SLAM", cancel_mission=False)
+        # Both this bridge and SLAM run as the unprivileged ``ubuntu`` service
+        # account. Signal only that account's exact ROS launch process; systemd
+        # then restarts pap-slam.service under its existing Restart policy. This
+        # avoids granting the bridge sudo or general service-control rights.
+        slam_pids = []
+        own_uid = os.getuid()
+        for entry in os.listdir("/proc"):
+            if not entry.isdigit():
+                continue
+            try:
+                pid = int(entry)
+                if os.stat("/proc/%s" % entry).st_uid != own_uid:
+                    continue
+                with open("/proc/%s/cmdline" % entry, "rb") as stream:
+                    command = stream.read().replace(b"\0", b" ").decode("utf-8", "replace")
+            except (FileNotFoundError, PermissionError, ProcessLookupError):
+                continue
+            if "ros2 launch slam_toolbox online_sync_launch.py" in command:
+                slam_pids.append(pid)
+        if not slam_pids:
+            raise RuntimeError("No se encontró el proceso de lanzamiento de SLAM")
+        for pid in slam_pids:
+            try:
+                # SIGTERM is considered a clean stop by systemd and therefore
+                # does not trigger Restart=on-failure. SIGKILL marks this exact
+                # launch process failed; systemd then cleans its cgroup and
+                # starts the configured SLAM unit again after RestartSec.
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+        # Discard any latched message from the process that just stopped and
+        # wait for a map produced by the fresh slam_toolbox process.
+        with self.state_lock:
+            self.map_msg = None
+            self.map_time = 0.0
+            self.cloud_voxels.clear()
+            self.exploration_trace = []
+        deadline = time.monotonic() + 35.0
+        while time.monotonic() < deadline:
+            with self.state_lock:
+                map_ready = self.map_msg is not None and self._fresh(self.map_time, 5.0)
+            if map_ready:
+                try:
+                    self._map_pose()
+                    self.get_logger().info("Nueva sesión SLAM lista")
+                    return
+                except RuntimeError:
+                    pass
+            time.sleep(0.25)
+        raise RuntimeError("SLAM no publicó un mapa nuevo después del reinicio")
+
     @staticmethod
     def _world_to_grid(msg, x, y):
         origin = msg.info.origin
@@ -776,17 +873,28 @@ class JetAutoBridge(Node):
         traversable = free & ~inflated
 
         start_x, start_y = self._world_to_grid(msg, robot_x, robot_y)
-        if not (0 <= start_x < width and 0 <= start_y < height):
-            raise RuntimeError("La pose del robot quedó fuera del mapa SLAM")
-        if not traversable[start_y, start_x]:
+        inside = 0 <= start_x < width and 0 <= start_y < height
+        if not inside or not traversable[start_y, start_x]:
+            requested_x, requested_y = start_x, start_y
             candidates = np.argwhere(traversable)
             if not len(candidates):
                 return None
-            distances = (candidates[:, 1] - start_x) ** 2 + (candidates[:, 0] - start_y) ** 2
+            distances = (
+                (candidates[:, 1] - requested_x) ** 2
+                + (candidates[:, 0] - requested_y) ** 2
+            )
             nearest = int(np.argmin(distances))
-            if distances[nearest] > (radius_cells + 3) ** 2:
-                return None
+            recovery_cells = max(radius_cells + 3, int(math.ceil(0.75 / msg.info.resolution)))
+            if distances[nearest] > recovery_cells ** 2:
+                raise RuntimeError(
+                    "La pose global está a más de 0.75 m del área libre del mapa SLAM"
+                )
             start_y, start_x = map(int, candidates[nearest])
+            if hasattr(self, "_logger"):
+                self.get_logger().warning(
+                    "Pose proyectada de celda (%d,%d) a celda libre (%d,%d)"
+                    % (requested_x, requested_y, start_x, start_y)
+                )
 
         adjacent_unknown = cv2.dilate(
             unknown.astype(np.uint8), np.ones((3, 3), np.uint8)
@@ -874,6 +982,8 @@ class JetAutoBridge(Node):
                 "El armado restante debe superar %d segundos para este mapeo" % (duration_s + 10)
             )
 
+        self._reset_slam_session()
+
         self.mission_cancel.clear()
         with self.state_lock:
             self.exploration_trace = []
@@ -884,12 +994,17 @@ class JetAutoBridge(Node):
         turn_degrees = 0.0
         no_frontier_rounds = 0
         excluded_goals = []
+        blocked_goal_attempts = {}
         visited_points = []
         frontier_goals = 0
         interrupted = False
         finish_reason = "límite de tiempo alcanzado"
         warning = None
         completed = False
+        self.get_logger().info(
+            "Exploración iniciada: %.0f s, %.1f m, %.2f m/s, segmentos %.2f m"
+            % (duration_s, max_distance_m, EXPLORE_SPEED_MPS, EXPLORE_SEGMENT_M)
+        )
 
         try:
             while time.monotonic() - started < duration_s and travelled < max_distance_m:
@@ -916,11 +1031,15 @@ class JetAutoBridge(Node):
                 plan = self._frontier_path(map_msg, robot_x, robot_y, excluded_goals)
                 if plan is None:
                     no_frontier_rounds += 1
+                    self.get_logger().info(
+                        "Sin frontera alcanzable, verificación %d/%d"
+                        % (no_frontier_rounds, EXPLORE_NO_FRONTIER_ROUNDS)
+                    )
                     if no_frontier_rounds >= EXPLORE_NO_FRONTIER_ROUNDS:
                         completed = True
                         finish_reason = "sin fronteras desconocidas alcanzables; cobertura terminada"
                         break
-                    scan_turn = 35.0 if no_frontier_rounds % 2 else -70.0
+                    scan_turn = 90.0
                     self.turn(scan_turn, speed_rps=0.16)
                     turns += 1
                     turn_degrees += abs(scan_turn)
@@ -928,6 +1047,10 @@ class JetAutoBridge(Node):
                     continue
                 no_frontier_rounds = 0
                 goal_x, goal_y = plan["goal"]
+                self.get_logger().info(
+                    "Frontera objetivo=(%.2f, %.2f), ruta=%d celdas, grupo=%d"
+                    % (goal_x, goal_y, len(plan["path"]), plan["frontier_cells"])
+                )
                 if math.hypot(goal_x - robot_x, goal_y - robot_y) < EXPLORE_FRONTIER_REACHED_M:
                     excluded_goals.append((goal_x, goal_y))
                     frontier_goals += 1
@@ -948,7 +1071,10 @@ class JetAutoBridge(Node):
                     self.turn(degrees, speed_rps=0.16)
                     turn_degrees += abs(degrees)
                     turns += 1
-                    excluded_goals.append((goal_x, goal_y))
+                    goal_key = (round(goal_x, 1), round(goal_y, 1))
+                    blocked_goal_attempts[goal_key] = blocked_goal_attempts.get(goal_key, 0) + 1
+                    if blocked_goal_attempts[goal_key] >= EXPLORE_BLOCKED_GOAL_RETRIES:
+                        excluded_goals.append((goal_x, goal_y))
                     time.sleep(0.4)
                     continue
 
@@ -970,12 +1096,18 @@ class JetAutoBridge(Node):
                     max_distance_m - travelled,
                     max(0.03, front - FRONT_HARD_STOP_M),
                 )
+                if segment < 0.03 or max_distance_m - travelled < 0.03:
+                    finish_reason = "límite de distancia de seguridad alcanzado"
+                    break
                 try:
                     moved = self.move(segment, speed_mps=EXPLORE_SPEED_MPS)
                 except RuntimeError as exc:
                     if "Obstáculo" not in str(exc):
                         raise
-                    excluded_goals.append((goal_x, goal_y))
+                    goal_key = (round(goal_x, 1), round(goal_y, 1))
+                    blocked_goal_attempts[goal_key] = blocked_goal_attempts.get(goal_key, 0) + 1
+                    if blocked_goal_attempts[goal_key] >= EXPLORE_BLOCKED_GOAL_RETRIES:
+                        excluded_goals.append((goal_x, goal_y))
                     continue
                 measured = abs(float(moved.get("distance_measured_m", segment)))
                 travelled += measured
@@ -989,6 +1121,10 @@ class JetAutoBridge(Node):
             warning = str(exc)
         finally:
             self.stop("mapeo autónomo terminado", cancel_mission=False)
+            self.get_logger().info(
+                "Exploración finalizada: %s; %.2f m; %d segmentos; %d giros"
+                % (finish_reason, travelled, segments, turns)
+            )
 
         # Give SLAM time to incorporate the last scan before writing artifacts.
         time.sleep(1.5)

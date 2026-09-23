@@ -45,6 +45,11 @@ def main():
     assert len(plan["path"]) > 1
     assert plan["frontier_cells"] >= MODULE.EXPLORE_FRONTIER_MIN_CELLS
 
+    # A map may contain only measured returns and leave the robot a few cells
+    # outside its current bounds. Nearby poses are projected to free space.
+    edge_plan = planner._frontier_path(message, 0.40, 1.5, [])
+    assert edge_plan is not None
+
     world = planner._grid_to_world(message, 17, 23)
     assert planner._world_to_grid(message, *world) == (17, 23)
 

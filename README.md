@@ -9,7 +9,8 @@ español mediante OpenClaw y Ollama.
 
 - NAT manual de macOS hacia la Jetson por Ethernet: validado.
 - SSH por llave a `ulisex@10.42.0.2`: validado.
-- ROS 2, control de base, odometría y lectura de batería: validados.
+- ROS 2, control de base, odometría y lectura de batería: validados con
+  avances y giros físicos acotados.
 - LIDAR Slamtec A1: validado, aproximadamente 12.8 Hz cuando está encendido.
 - Ollama con aceleración CUDA y `qwen3:1.7b`: validado sin Internet.
 - OpenClaw `2026.3.24` usando Ollama local: validado sin Internet.
@@ -19,7 +20,8 @@ español mediante OpenClaw y Ollama.
 - Voz en español: instalada con Vosk, eSpeak-NG y rutas deterministas seguras.
 - Telegram: bot privado con estado, batería, visión, mapa, paro, inspección local
   y exploración autónoma por fronteras del mapa.
-- SLAM: mapa 2D, recorrido, ZIP ROS y nube 3D PLY; corregida la deriva estática del EKF.
+- SLAM: mapa 2D, recorrido, ZIP ROS y nube 3D PLY; corregida la realimentación
+  angular del EKF y reinicio de mapa por cada exploración.
 - Seguridad LiDAR: sectores de obstáculos transformados con el montaje real de
   180° entre `base_footprint` y `lidar_frame`.
 - Wi-Fi USB Edimax: `wlan1` escanea ITESO Segura; falta ingresar credenciales 802.1X.
@@ -46,7 +48,9 @@ está permitido; avanzar o girar exige armar manualmente el robot desde una
 terminal interactiva, salvo el modo automático expresamente configurado al
 arranque para este prototipo. Cada avance manual está limitado a 2 m. La misión
 de fronteras usa segmentos de 10 cm a 8 cm/s, maniobra antes de 42 cm al frente
-o 27 cm a los lados y conserva paros duros a 30/20 cm. Se cancela si falta
+o 27 cm a los lados, reintenta rodear un obstáculo antes de descartar esa
+frontera y conserva paros duros a 30/20 cm. Antes de declarar cobertura completa
+comprueba cuatro orientaciones separadas 90°. Se cancela si falta
 LIDAR, odometría, queda 10 % de batería o se agota el tiempo de respaldo.
 
 No se deben realizar pruebas de movimiento con el robot elevado, con batería

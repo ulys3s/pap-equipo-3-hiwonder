@@ -360,9 +360,10 @@ class VoiceAssistant:
                 self.speak(self.describe_status(status) + " No iniciaré el recorrido por seguridad.")
                 return True
             self.speak(
-                "Iniciaré la exploración por fronteras del mapa, con treinta centímetros "
-                "al frente y veinte centímetros laterales como límites mínimos. Terminaré "
-                "cuando no queden zonas desconocidas alcanzables o quede diez por ciento de batería. "
+                "Iniciaré una sesión nueva y exploraré por fronteras del mapa, con treinta centímetros "
+                "al frente y veinte centímetros laterales como límites mínimos. Replanificaré "
+                "alrededor de obstáculos y revisaré cuatro orientaciones antes de terminar, "
+                "o pararé si queda diez por ciento de batería. "
                 "Puedes decir alto para cancelarlo."
             )
             result = self.run_robot("explore-slam", "--seconds", 900, "--max-distance", 25.0)

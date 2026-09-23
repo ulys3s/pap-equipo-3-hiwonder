@@ -10,6 +10,7 @@ fi
 
 install -d -m 0755 /opt/pap-robot
 install -m 0644 "$script_dir/pap_robot_core.launch.py" /opt/pap-robot/
+install -m 0755 "$script_dir/odom_covariance_relay.py" /opt/pap-robot/
 ekf_target=/home/ubuntu/ros2_ws/src/driver/controller/config/ekf.yaml
 if [[ -f "$ekf_target" && ! -f "${ekf_target}.factory-pap-backup" ]]; then
   cp -p "$ekf_target" "${ekf_target}.factory-pap-backup"

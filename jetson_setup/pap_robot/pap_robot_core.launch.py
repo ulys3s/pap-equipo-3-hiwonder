@@ -4,7 +4,7 @@
 import os
 
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription
+from launch.actions import ExecuteProcess, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 
 
@@ -23,6 +23,10 @@ def generate_launch_description():
 
     return LaunchDescription([
         include(controller, {"enable_odom": "true"}),
+        ExecuteProcess(
+            cmd=["/usr/bin/python3", "/opt/pap-robot/odom_covariance_relay.py"],
+            output="screen",
+        ),
         include(camera),
         include(lidar),
     ])
