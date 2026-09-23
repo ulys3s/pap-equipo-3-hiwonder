@@ -21,8 +21,9 @@ Comandos de archivos:
   entrega la vista previa y el paquete ROS.
 - `/explorar` o “mapea el laboratorio” ejecuta una exploración reactiva acotada:
   hasta 90 segundos o 4 m, avance en segmentos de 25 cm, elección del lado más
-  libre con LiDAR y envío automático de la vista previa y el ZIP ROS. Requiere
-  `jetautoctl arm --seconds 180`, al menos 11.0 V y se cancela con `/stop`.
+  libre con LiDAR y envío automático de la vista previa y el ZIP ROS. El robot
+  queda armado automáticamente al arrancar, requiere al menos 11.0 V y se
+  cancela con `/stop`. `jetautoctl disarm` lo bloquea hasta el siguiente reinicio.
 
 La exploración reactiva sirve para levantar un mapa de un espacio despejado y
 supervisado; no sustituye planificación de fronteras con Nav2 en áreas complejas.

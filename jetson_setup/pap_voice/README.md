@@ -21,7 +21,7 @@ Ejemplos:
 - “Hola robot” y, después de “Te escucho”, una pregunta general.
 - “Detente”.
 
-El movimiento seguirá bloqueado hasta ejecutar manualmente
-`jetautoctl arm --seconds 180` y requiere odometría, LiDAR, al menos 11.0 V y
-supervisión del área. Telegram también requiere Internet. “Alto” o `/stop`
-cancela también un mapeo que esté en curso.
+El robot queda armado automáticamente al arrancar, pero el movimiento todavía
+requiere odometría, LiDAR, al menos 11.0 V y supervisión del área.
+`jetautoctl disarm` lo bloquea hasta el siguiente reinicio. Telegram también
+requiere Internet. “Alto” o `/stop` cancela también un mapeo en curso.

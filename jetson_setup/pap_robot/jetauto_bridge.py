@@ -42,6 +42,9 @@ EXPLORE_DEFAULT_SECONDS = 90
 EXPLORE_MAX_DISTANCE_M = 6.0
 EXPLORE_SEGMENT_M = 0.25
 EXPLORE_FRONT_CLEAR_M = 0.75
+AUTO_ARM_ON_BOOT = os.environ.get("PAP_AUTO_ARM_ON_BOOT", "0").strip().lower() in (
+    "1", "true", "yes", "on",
+)
 
 
 def clamp(value, low, high):
@@ -78,7 +81,8 @@ class JetAutoBridge(Node):
         self.objects_time = 0.0
         self.map_msg = None
         self.map_time = 0.0
-        self.armed_until = 0.0
+        self.auto_arm_on_boot = AUTO_ARM_ON_BOOT
+        self.armed_until = float("inf") if self.auto_arm_on_boot else 0.0
         self.stop_generation = 0
         self.mission_cancel = threading.Event()
         self.last_stop_reason = "inicio"
@@ -282,10 +286,16 @@ class JetAutoBridge(Node):
     def status(self):
         with self.state_lock:
             odom = self.odom
+            auto_arm_active = math.isinf(self.armed_until)
+            armed_remaining = None if auto_arm_active else max(
+                0, int(self.armed_until - time.monotonic())
+            )
             result = {
                 "ok": True,
                 "armed": self._is_armed(),
-                "armed_seconds_remaining": max(0, int(self.armed_until - time.monotonic())),
+                "armed_mode": "automatic_boot" if auto_arm_active else "temporary_or_disarmed",
+                "armed_seconds_remaining": armed_remaining,
+                "auto_arm_on_boot": self.auto_arm_on_boot,
                 "odom_ready": self._fresh(self.odom_time),
                 "lidar_ready": self._fresh(self.scan_time),
                 "camera_ready": self._fresh(self.rgb_time),
@@ -310,7 +320,7 @@ class JetAutoBridge(Node):
 
     def _motion_precheck(self):
         if not self._is_armed():
-            raise RuntimeError("Movimiento bloqueado: arma el robot manualmente")
+            raise RuntimeError("Movimiento bloqueado: el robot está desarmado")
         with self.state_lock:
             if not self._fresh(self.odom_time):
                 raise RuntimeError("Odometría no disponible o antigua")
