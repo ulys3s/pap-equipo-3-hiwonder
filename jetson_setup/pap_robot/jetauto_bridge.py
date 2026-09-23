@@ -42,8 +42,13 @@ SIDE_HARD_STOP_M = 0.20
 FRONT_MANEUVER_M = 0.42
 SIDE_MANEUVER_M = 0.27
 TURN_HARD_STOP_M = 0.20
-MIN_MOTION_BATTERY_MV = 10500
-MIN_INSPECTION_BATTERY_MV = 11000
+BATTERY_EMPTY_MV = 10000
+BATTERY_FULL_MV = 12300
+BATTERY_MIN_PERCENT = 10
+MIN_MOTION_BATTERY_MV = BATTERY_EMPTY_MV + (
+    (BATTERY_FULL_MV - BATTERY_EMPTY_MV) * BATTERY_MIN_PERCENT // 100
+)
+MIN_INSPECTION_BATTERY_MV = MIN_MOTION_BATTERY_MV
 MAP_DIRECTORY = "/var/lib/pap-robot/maps"
 CAPTURE_DIRECTORY = "/var/lib/pap-robot/captures"
 MAP_PREVIEW_MAX_PX = 1200
@@ -52,8 +57,8 @@ EXPLORE_MAX_SECONDS = 900
 EXPLORE_DEFAULT_SECONDS = 900
 EXPLORE_MAX_DISTANCE_M = 30.0
 EXPLORE_DEFAULT_DISTANCE_M = 25.0
-EXPLORE_SEGMENT_M = 0.08
-EXPLORE_SPEED_MPS = 0.05
+EXPLORE_SEGMENT_M = 0.10
+EXPLORE_SPEED_MPS = 0.08
 EXPLORE_FRONTIER_MIN_CELLS = 4
 EXPLORE_FRONTIER_REACHED_M = 0.32
 EXPLORE_FAILED_GOAL_RADIUS_M = 0.55
@@ -391,6 +396,8 @@ class JetAutoBridge(Node):
                 "surround_clearance_m": self._minimum_clearance(),
                 "front_hard_stop_m": FRONT_HARD_STOP_M,
                 "side_hard_stop_m": SIDE_HARD_STOP_M,
+                "minimum_battery_mv": MIN_MOTION_BATTERY_MV,
+                "minimum_battery_percent": BATTERY_MIN_PERCENT,
                 "last_stop_reason": self.last_stop_reason,
             }
             if odom is not None:
@@ -605,7 +612,7 @@ class JetAutoBridge(Node):
         with self.state_lock:
             battery_mv = self.battery_mv
         if battery_mv is None or battery_mv < MIN_INSPECTION_BATTERY_MV:
-            raise RuntimeError("Se requieren al menos 11.0 V para iniciar la búsqueda")
+            raise RuntimeError("Se requiere más de 10%% de batería (%.2f V) para iniciar la búsqueda" % (MIN_INSPECTION_BATTERY_MV / 1000.0))
         self._motion_precheck()
 
         observations = []
@@ -661,7 +668,7 @@ class JetAutoBridge(Node):
         with self.state_lock:
             battery_mv = self.battery_mv
         if battery_mv is None or battery_mv < MIN_INSPECTION_BATTERY_MV:
-            raise RuntimeError("Se requieren al menos 11.0 V para iniciar la búsqueda")
+            raise RuntimeError("Se requiere más de 10%% de batería (%.2f V) para iniciar la búsqueda" % (MIN_INSPECTION_BATTERY_MV / 1000.0))
         self._motion_precheck()
 
         travelled = 0.0
@@ -708,7 +715,7 @@ class JetAutoBridge(Node):
         with self.state_lock:
             battery_mv = self.battery_mv
         if battery_mv is None or battery_mv < MIN_INSPECTION_BATTERY_MV:
-            raise RuntimeError("Se requieren al menos 11.0 V para iniciar la inspección")
+            raise RuntimeError("Se requiere más de 10%% de batería (%.2f V) para iniciar la inspección" % (MIN_INSPECTION_BATTERY_MV / 1000.0))
         self._motion_precheck()
         observations = []
         for heading in (0, 90, 180, 270):
@@ -860,7 +867,7 @@ class JetAutoBridge(Node):
             battery_mv = self.battery_mv
             armed_remaining = max(0.0, self.armed_until - time.monotonic())
         if battery_mv is None or battery_mv < MIN_INSPECTION_BATTERY_MV:
-            raise RuntimeError("Se requieren al menos 11.0 V para iniciar el mapeo autónomo")
+            raise RuntimeError("Se requiere más de 10%% de batería (%.2f V) para iniciar el mapeo autónomo" % (MIN_INSPECTION_BATTERY_MV / 1000.0))
         self._motion_precheck()
         if armed_remaining < duration_s + 10:
             raise RuntimeError(
@@ -895,7 +902,7 @@ class JetAutoBridge(Node):
                     current_battery = self.battery_mv
                 if current_battery is None or current_battery < MIN_INSPECTION_BATTERY_MV:
                     interrupted = True
-                    finish_reason = "batería por debajo de 11.0 V"
+                    finish_reason = "batería en 10%% o menos (umbral %.2f V)" % (MIN_INSPECTION_BATTERY_MV / 1000.0)
                     break
 
                 robot_x, robot_y, robot_yaw = self._map_pose()

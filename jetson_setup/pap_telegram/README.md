@@ -22,10 +22,12 @@ Comandos de archivos:
   entrega la vista previa y el paquete ROS.
 - `/explorar` o “mapea el laboratorio” ejecuta exploración por fronteras del
   mapa de ocupación. Replanifica con el SLAM, registra las posiciones visitadas,
-  avanza a 5 cm/s en segmentos de 8 cm y termina cuando no quedan fronteras
+  avanza a 8 cm/s en segmentos de 10 cm y termina cuando no quedan fronteras
   alcanzables. Los paros duros son 30 cm al frente y 20 cm a los lados; empieza
-  a maniobrar antes. Los límites de 15 minutos, 25 m y 11.0 V son respaldos de
-  seguridad. Envía el mapa 2D, recorrido CSV, ZIP y PLY 3D; `/stop` lo cancela.
+  a maniobrar antes. Los límites de 15 minutos y 25 m son respaldos de
+  seguridad. La misión se detiene al llegar aproximadamente a 10 % de batería
+  (10.23 V según la estimación lineal). Envía el mapa 2D, recorrido CSV, ZIP y
+  PLY 3D; `/stop` lo cancela.
 
 La misión debe seguir supervisada. “Cobertura terminada” significa que el mapa
 ya no contiene fronteras alcanzables con los márgenes configurados; no garantiza

@@ -22,6 +22,6 @@ Ejemplos:
 - “Detente”.
 
 El robot queda armado automáticamente al arrancar, pero el movimiento todavía
-requiere odometría, LiDAR, al menos 11.0 V y supervisión del área.
+requiere odometría, LiDAR, más de 10 % de batería estimada y supervisión del área.
 `jetautoctl disarm` lo bloquea hasta el siguiente reinicio. Telegram también
 requiere Internet. “Alto” o `/stop` cancela también un mapeo en curso.

@@ -37,7 +37,8 @@ como `ekf.yaml.factory-pap-backup`.
 La orden `inspección` ejecuta una inspección **local** de cuatro orientaciones,
 vuelve al rumbo inicial, consulta YOLO y guarda el mapa. No equivale todavía a
 explorar autónomamente todo un cuarto. Exige armado presencial, LIDAR y
-odometría recientes, 40 cm libres alrededor y al menos 11.0 V. `/stop`, `alto`
+odometría recientes, 20 cm libres alrededor y más de 10 % de batería estimada.
+`/stop`, `alto`
 o `detente` pueden cancelarla.
 
 El mapa se entrega con una vista previa recortada y escalada sin interpolación.
@@ -71,7 +72,7 @@ solo atiende preguntas conversacionales. Las palabras `alto`, `detente`,
 
 1. Validar una frase hablada por una persona y ajustar ganancia/umbral si hace falta.
 2. Validar `jetautoctl see` con una mochila real.
-3. Con batería mayor a 11.0 V, validar 40 cm libres alrededor y un giro de 90°.
+3. Con batería suficiente, validar 20 cm libres alrededor y un giro de 90°.
 4. Hacer pruebas físicas graduales: 0.25 m, 90°, 1 m y retorno.
 5. Validar la inspección local de 360° y su ZIP desde Telegram.
 6. Ejecutar `/explorar` con supervisión y validar el recorrido completo del laboratorio.

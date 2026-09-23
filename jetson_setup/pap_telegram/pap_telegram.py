@@ -393,9 +393,9 @@ class TelegramBot:
                 self.send(
                     chat_id,
                     "Iniciaré la exploración por fronteras del mapa. Avanzaré lentamente en "
-                    "segmentos de 8 cm, con paro mínimo a 30 cm al frente y 20 cm a los lados. "
+                    "segmentos de 10 cm a 8 cm/s, con paro mínimo a 30 cm al frente y 20 cm a los lados. "
                     "Terminaré cuando no queden zonas desconocidas alcanzables; los límites de "
-                    "15 minutos, 25 metros y batería son protecciones de respaldo. Puedes "
+                    "15 minutos, 25 metros y 10 % de batería son protecciones de respaldo. Puedes "
                     "cancelarlo con /stop.",
                 )
                 result = robot_call("explore-slam", "--seconds", 900, "--max-distance", 25.0)

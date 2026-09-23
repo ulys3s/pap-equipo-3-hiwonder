@@ -362,7 +362,8 @@ class VoiceAssistant:
             self.speak(
                 "Iniciaré la exploración por fronteras del mapa, con treinta centímetros "
                 "al frente y veinte centímetros laterales como límites mínimos. Terminaré "
-                "cuando no queden zonas desconocidas alcanzables. Puedes decir alto para cancelarlo."
+                "cuando no queden zonas desconocidas alcanzables o quede diez por ciento de batería. "
+                "Puedes decir alto para cancelarlo."
             )
             result = self.run_robot("explore-slam", "--seconds", 900, "--max-distance", 25.0)
             if not result.get("ok"):

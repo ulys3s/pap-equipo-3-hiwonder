@@ -45,9 +45,9 @@ La API escucha exclusivamente en `127.0.0.1:8765`. Observar y detener siempre
 está permitido; avanzar o girar exige armar manualmente el robot desde una
 terminal interactiva, salvo el modo automático expresamente configurado al
 arranque para este prototipo. Cada avance manual está limitado a 2 m. La misión
-de fronteras usa segmentos de 8 cm a 5 cm/s, maniobra antes de 42 cm al frente o
-27 cm a los lados y conserva paros duros a 30/20 cm. Se cancela si falta LIDAR,
-odometría, batería suficiente o tiempo de ejecución.
+de fronteras usa segmentos de 10 cm a 8 cm/s, maniobra antes de 42 cm al frente
+o 27 cm a los lados y conserva paros duros a 30/20 cm. Se cancela si falta
+LIDAR, odometría, queda 10 % de batería o se agota el tiempo de respaldo.
 
 No se deben realizar pruebas de movimiento con el robot elevado, con batería
 baja o sin un área despejada y una persona junto al interruptor físico.
