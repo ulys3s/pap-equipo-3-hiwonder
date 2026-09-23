@@ -42,6 +42,7 @@ EXPLORE_DEFAULT_SECONDS = 90
 EXPLORE_MAX_DISTANCE_M = 6.0
 EXPLORE_SEGMENT_M = 0.25
 EXPLORE_FRONT_CLEAR_M = 0.75
+LIDAR_YAW_OFFSET_RAD = math.radians(float(os.environ.get("PAP_LIDAR_YAW_DEG", "180")))
 AUTO_ARM_ON_BOOT = os.environ.get("PAP_AUTO_ARM_ON_BOOT", "0").strip().lower() in (
     "1", "true", "yes", "on",
 )
@@ -241,7 +242,10 @@ class JetAutoBridge(Node):
             fresh = self._fresh(self.scan_time)
         if scan is None or not fresh:
             return None
-        center = math.radians(float(center_degrees))
+        # The production JetAuto URDF mounts lidar_frame at yaw=180 degrees
+        # relative to base_footprint. Convert robot-relative sectors into the
+        # LaserScan frame before comparing angles.
+        center = math.radians(float(center_degrees)) + LIDAR_YAW_OFFSET_RAD
         half_width = math.radians(float(half_width_degrees))
         values = []
         for index, value in enumerate(scan.ranges):
@@ -258,7 +262,8 @@ class JetAutoBridge(Node):
             fresh = self._fresh(self.scan_time)
         if scan is None or not fresh:
             return None
-        center = 0.0 if direction >= 0 else math.pi
+        robot_center = 0.0 if direction >= 0 else math.pi
+        center = robot_center + LIDAR_YAW_OFFSET_RAD
         values = []
         half_width = math.radians(35)
         for index, value in enumerate(scan.ranges):

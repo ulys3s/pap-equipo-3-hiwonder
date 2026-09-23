@@ -20,6 +20,8 @@ español mediante OpenClaw y Ollama.
 - Telegram: bot privado con estado, batería, visión, mapa, paro, inspección local
   y mapeo reactivo autónomo acotado por LiDAR.
 - SLAM: ZIP ROS completo y vista previa legible; corregida la deriva estática del EKF.
+- Seguridad LiDAR: sectores de obstáculos transformados con el montaje real de
+  180° entre `base_footprint` y `lidar_frame`.
 - Wi-Fi USB Edimax: `wlan1` escanea ITESO Segura; falta ingresar credenciales 802.1X.
 - Recorrido completo del cuarto y pruebas físicas: pendientes.
 
