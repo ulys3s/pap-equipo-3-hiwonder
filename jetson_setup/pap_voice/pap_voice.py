@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import unicodedata
+import uuid
 
 from vosk import KaldiRecognizer, Model, SetLogLevel
 
@@ -28,7 +29,14 @@ OPENCLAW_BIN = os.environ.get(
     "PAP_OPENCLAW_BIN",
     "/home/ulisex/.nvm/versions/node/v22.23.2/bin/openclaw",
 )
-WAKE_PHRASES = ("hola robot", "oye robot", "hey robot")
+TELEGRAM_OUTBOX = os.environ.get("PAP_TELEGRAM_OUTBOX", "/var/lib/pap-telegram/outbox")
+TELEGRAM_CHAT_IDS = tuple(
+    int(value) for value in os.environ.get("PAP_TELEGRAM_ALLOWED_USERS", "").split(",")
+    if value.strip()
+)
+WAKE_PHRASES = ("hola robot", "ola robot", "oye robot", "oye robó", "hey robot")
+WAKE_FIRST_WORDS = {"hola", "ola", "oye", "oiga", "cuando"}
+WAKE_SECOND_WORDS = {"robot", "robo", "roto", "robó", "ruth", "rut"}
 STOP_PHRASES = ("alto", "detente", "emergencia", "para robot", "parate robot")
 LISTEN_WINDOW_SECONDS = 9.0
 MAX_SPOKEN_CHARS = 650
@@ -44,6 +52,15 @@ CLASS_NAMES = {
     "chair": "silla", "bottle": "botella", "cup": "taza",
     "laptop": "computadora portátil", "cell phone": "teléfono",
     "book": "libro", "clock": "reloj", "dog": "perro", "cat": "gato",
+    "refrigerator": "refrigerador", "couch": "sofá", "dining table": "mesa",
+    "potted plant": "planta", "suitcase": "maleta", "handbag": "bolsa",
+}
+TARGET_ALIASES = {
+    "mochila": "backpack", "persona": "person", "silla": "chair",
+    "botella": "bottle", "taza": "cup", "computadora": "laptop",
+    "portatil": "laptop", "telefono": "cell phone", "celular": "cell phone",
+    "libro": "book", "perro": "dog", "gato": "cat", "maleta": "suitcase",
+    "refrigerador": "refrigerator", "refri": "refrigerator",
 }
 
 
@@ -56,6 +73,28 @@ def normalize(text):
 def contains_phrase(text, phrases):
     padded = " " + normalize(text) + " "
     return any(" " + phrase + " " in padded for phrase in phrases)
+
+
+def extract_wake_command(text):
+    """Return (heard_wake_word, command), tolerating common Vosk substitutions."""
+    normalized = normalize(text)
+    for phrase in WAKE_PHRASES:
+        position = normalized.find(phrase)
+        if position >= 0:
+            return True, normalized[position + len(phrase):].strip()
+    words = normalized.split()
+    for index in range(len(words) - 1):
+        first, second = words[index], words[index + 1]
+        if first in WAKE_FIRST_WORDS and (second in WAKE_SECOND_WORDS or second.startswith("rob")):
+            return True, " ".join(words[index + 2:]).strip()
+    return False, ""
+
+
+def requested_target(text):
+    for spanish, coco_name in TARGET_ALIASES.items():
+        if re.search(r"\b" + re.escape(spanish) + r"\b", text):
+            return coco_name, spanish
+    return None, None
 
 
 def clean_for_speech(text):
@@ -73,34 +112,38 @@ class VoiceAssistant:
         self.commands = queue.Queue(maxsize=2)
         self.stop_event = threading.Event()
         self.speaking = threading.Event()
+        self.speech_lock = threading.Lock()
         self.listen_until = 0.0
+        self.pending_command = None
+        self.pending_until = 0.0
         self.last_emergency = 0.0
 
     def speak(self, text):
         text = clean_for_speech(text)
         if not text:
             return
-        self.speaking.set()
-        try:
-            synth = subprocess.Popen(
-                ["/usr/bin/espeak-ng", "--stdout", "-v", "es-419", "-s", "155", text],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-            )
-            player = subprocess.Popen(
-                ["/usr/bin/aplay", "-q", "-D", SPEAKER_DEVICE],
-                stdin=synth.stdout,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            synth.stdout.close()
-            player.wait(timeout=45)
-            synth.wait(timeout=5)
-        except Exception:
-            logging.exception("No se pudo reproducir la respuesta")
-        finally:
-            time.sleep(0.35)
-            self.speaking.clear()
+        with self.speech_lock:
+            self.speaking.set()
+            try:
+                synth = subprocess.Popen(
+                    ["/usr/bin/espeak-ng", "--stdout", "-v", "es-419", "-s", "155", text],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                )
+                player = subprocess.Popen(
+                    ["/usr/bin/aplay", "-q", "-D", SPEAKER_DEVICE],
+                    stdin=synth.stdout,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                synth.stdout.close()
+                player.wait(timeout=45)
+                synth.wait(timeout=5)
+            except Exception:
+                logging.exception("No se pudo reproducir la respuesta")
+            finally:
+                time.sleep(0.35)
+                self.speaking.clear()
 
     def emergency_stop(self):
         now = time.monotonic()
@@ -165,13 +208,31 @@ class VoiceAssistant:
             ["/usr/local/bin/jetautoctl", *map(str, arguments)],
             text=True,
             capture_output=True,
-            timeout=100,
+            timeout=980,
             check=False,
         )
         try:
             return json.loads(proc.stdout)
         except json.JSONDecodeError:
             return {"ok": False, "error": proc.stderr.strip() or "respuesta inválida del robot"}
+
+    def queue_telegram(self, kind, path=None, caption=None, text=None):
+        if not TELEGRAM_CHAT_IDS:
+            raise RuntimeError("Telegram no tiene un destinatario autorizado")
+        os.makedirs(TELEGRAM_OUTBOX, mode=0o700, exist_ok=True)
+        job = {
+            "kind": kind,
+            "chat_id": TELEGRAM_CHAT_IDS[0],
+            "path": path,
+            "caption": caption,
+            "text": text,
+        }
+        job_id = uuid.uuid4().hex
+        temporary = os.path.join(TELEGRAM_OUTBOX, "." + job_id + ".tmp")
+        destination = os.path.join(TELEGRAM_OUTBOX, job_id + ".json")
+        with open(temporary, "x", encoding="utf-8") as stream:
+            json.dump(job, stream, ensure_ascii=False)
+        os.replace(temporary, destination)
 
     def number_near_unit(self, text, unit_pattern):
         match = re.search(r"(-?\d+(?:[.,]\d+)?)\s*(?:" + unit_pattern + r")", text)
@@ -216,31 +277,183 @@ class VoiceAssistant:
     def handle_robot_request(self, text):
         """Devuelve True si la petición corresponde a hardware del robot."""
         text = normalize(text)
-        if any(phrase in text for phrase in ("que ves", "que estas viendo", "mira alrededor", "ves algo")):
+        wants_telegram = any(word in text for word in ("telegram", "chat", "bot", "envia", "enviame", "manda"))
+        wants_photo = any(word in text for word in ("foto", "imagen", "fotografia"))
+        wants_vision = any(phrase in text for phrase in (
+            "que ves", "que vez", "que estas viendo", "que esta viendo",
+            "mira alrededor", "ves algo", "vez algo",
+        ))
+        if any(phrase in text for phrase in ("que puedes hacer", "que sabes hacer", "ayuda", "comandos")):
+            self.speak(
+                "Puedo responder preguntas, revisar batería y sensores, describir lo que veo, "
+                "enviar fotos y mapas por Telegram, moverme distancias limitadas, girar, "
+                "buscar objetos, hacer un barrido S L A M local y mapear el laboratorio. "
+                "El movimiento requiere "
+                "armado temporal, lidar disponible y batería segura."
+            )
+            return True
+        if wants_photo or wants_vision:
+            if wants_photo or wants_telegram:
+                result = self.run_robot("snapshot")
+                if not result.get("ok"):
+                    self.speak("No pude tomar la foto: " + result.get("error", "error desconocido"))
+                    return True
+                description = self.describe_vision(result)
+                try:
+                    self.queue_telegram("photo", result["path"], caption=description)
+                    self.speak(description + " También envié la imagen a Telegram.")
+                except Exception as exc:
+                    logging.exception("No se pudo poner la foto en Telegram")
+                    self.speak(description + " No pude enviarla a Telegram: " + str(exc))
+                return True
             self.speak(self.describe_vision(self.run_robot("see")))
             return True
-        if any(word in text for word in ("estado", "sensores", "bateria")):
+        if any(word in text for word in ("estado", "sensores", "bateria", "bacteria")):
             self.speak(self.describe_status(self.run_robot("status")))
             return True
-        if "mapa" in text or "mapeo" in text:
+        wants_search = any(word in text for word in ("busca", "buscar", "encuentra", "encontrar", "localiza"))
+        if wants_search:
+            target, target_spanish = requested_target(text)
+            if target is None:
+                self.speak("Dime qué objeto debo buscar, por ejemplo una mochila, persona, silla, botella, computadora, teléfono, libro, perro o gato.")
+                return True
+            status = self.run_robot("status")
+            if not status.get("armed"):
+                self.speak("La búsqueda está bloqueada. Primero debes armarme presencialmente desde una terminal.")
+                return True
+            forward = any(phrase in text for phrase in ("avanza hasta", "avanzar hasta", "adelante hasta"))
+            self.speak(
+                ("Avanzaré con lidar en segmentos cortos" if forward else "Haré un barrido local")
+                + " para buscar " + target_spanish + "."
+            )
+            if forward:
+                limit = self.number_near_unit(text, r"m|metro|metros") or 2.0
+                result = self.run_robot("find-forward", target, "--max-distance", min(2.0, max(0.25, abs(limit))))
+            else:
+                result = self.run_robot("search", target)
+            if not result.get("ok"):
+                self.speak("Interrumpí la búsqueda: " + result.get("error", "error desconocido"))
+                return True
+            if result.get("found"):
+                description = "Encontré " + target_spanish + ". " + self.describe_vision(result)
+                try:
+                    self.queue_telegram("photo", result["path"], caption=description)
+                    self.speak(description + " Envié la foto a Telegram.")
+                except Exception as exc:
+                    self.speak(description + " No pude enviar la foto: " + str(exc))
+            else:
+                self.speak("No encontré " + target_spanish + " dentro del límite seguro.")
+            return True
+        explore_request = any(phrase in text for phrase in (
+            "mapea el laboratorio", "mapear el laboratorio",
+            "haz un mapa del laboratorio", "hacer un mapa del laboratorio",
+            "explora el laboratorio", "explorar el laboratorio",
+            "slam del laboratorio", "slam de este laboratorio",
+            "mapea este cuarto", "explora este cuarto",
+        ))
+        if explore_request:
+            status = self.run_robot("status")
+            if not status.get("armed"):
+                self.speak("El mapeo autónomo está bloqueado. Primero debes armarme presencialmente desde una terminal.")
+                return True
+            if not status.get("lidar_ready") or not status.get("odom_ready"):
+                self.speak(self.describe_status(status) + " No iniciaré el recorrido por seguridad.")
+                return True
+            self.speak(
+                "Iniciaré la exploración por fronteras del mapa, con treinta centímetros "
+                "al frente y veinte centímetros laterales como límites mínimos. Terminaré "
+                "cuando no queden zonas desconocidas alcanzables. Puedes decir alto para cancelarlo."
+            )
+            result = self.run_robot("explore-slam", "--seconds", 900, "--max-distance", 25.0)
+            if not result.get("ok"):
+                self.speak("Interrumpí el mapeo: " + result.get("error", "error desconocido"))
+                return True
+            summary = (
+                "Mapeo terminado. Recorrí %.2f metros y observé %.1f por ciento del mapa."
+                % (result.get("travelled_m", 0), result.get("known_percent", 0))
+            )
+            try:
+                self.queue_telegram("message", text=summary + " " + result.get("finish_reason", ""))
+                self.queue_telegram("photo", result["png"], caption="Mapa SLAM autónomo del laboratorio")
+                self.queue_telegram(
+                    "document", result["archive"],
+                    caption="Paquete ROS con mapa 2D y nube 3D PLY.",
+                )
+                if result.get("ply"):
+                    self.queue_telegram(
+                        "document", result["ply"],
+                        caption="Modelo 3D PLY del laboratorio para MeshLab o CloudCompare.",
+                    )
+                self.speak(summary + " Envié el mapa y los archivos a Telegram.")
+            except Exception as exc:
+                logging.exception("No se pudo enviar el mapeo por Telegram")
+                self.speak(summary + " No pude enviarlo a Telegram: " + str(exc))
+            return True
+        map_scan_request = any(phrase in text for phrase in (
+            "haz un slam", "hacer un slam", "slam de la zona", "mapea la zona",
+            "mapear la zona", "escanea la zona", "barrido slam",
+        ))
+        if "inspeccion" in text or "inspecciona" in text or map_scan_request:
+            status = self.run_robot("status")
+            if not status.get("armed"):
+                self.speak("La inspección está bloqueada. Primero debes armarme presencialmente desde una terminal.")
+                return True
+            self.speak("Iniciaré una inspección local de trescientos sesenta grados. Puedes decir alto para cancelarla.")
+            result = self.run_robot("inspect-local")
+            if result.get("ok"):
+                try:
+                    self.queue_telegram("photo", result["png"], caption="Mapa SLAM del barrido local")
+                    self.queue_telegram(
+                        "document", result["archive"],
+                        caption="Paquete ROS con mapa 2D y nube 3D PLY.",
+                    )
+                    if result.get("ply"):
+                        self.queue_telegram("document", result["ply"], caption="Nube 3D PLY acumulada.")
+                    self.speak("Inspección terminada. Guardé el mapa y lo envié a Telegram.")
+                except Exception as exc:
+                    self.speak("Inspección terminada y mapa guardado, pero no pude enviarlo: " + str(exc))
+            else:
+                self.speak("Interrumpí la inspección: " + result.get("error", "error desconocido"))
+            return True
+        if "mapa" in text or "mapeo" in text or "slam" in text:
             result = self.run_robot("map-save")
             if result.get("ok"):
-                self.speak("Guardé el mapa actual en la memoria del robot. Para recibirlo usa Telegram.")
+                if wants_telegram:
+                    try:
+                        self.queue_telegram("photo", result["png"], caption="Mapa SLAM actual")
+                        self.queue_telegram(
+                            "document",
+                            result["archive"],
+                            caption="Paquete ROS con mapa 2D y nube 3D PLY.",
+                        )
+                        if result.get("ply"):
+                            self.queue_telegram("document", result["ply"], caption="Nube 3D PLY acumulada.")
+                        self.speak("Guardé el mapa y lo envié al chat de Telegram.")
+                    except Exception as exc:
+                        logging.exception("No se pudo poner el mapa en Telegram")
+                        self.speak("Guardé el mapa, pero no pude enviarlo a Telegram: " + str(exc))
+                else:
+                    self.speak("Guardé el mapa actual en la memoria del robot. Puedes pedirme que lo envíe por Telegram.")
             else:
                 self.speak("No pude guardar el mapa: " + result.get("error", "SLAM no está listo"))
             return True
 
         distance = self.number_near_unit(text, r"m|metro|metros")
-        wants_move = any(word in text for word in ("avanza", "avanzar", "retrocede", "retroceder"))
+        wants_move = any(word in text for word in (
+            "avanza", "avanzar", "avance", "avanzo", "avanso", "adelante",
+            "retrocede", "retroceder", "retrocedo", "atras",
+        ))
         if wants_move:
             if distance is None:
-                self.speak("Indica la distancia en metros.")
+                self.pending_command = text
+                self.pending_until = time.monotonic() + LISTEN_WINDOW_SECONDS
+                self.speak("¿Qué distancia en metros?")
                 return True
             status = self.run_robot("status")
             if not status.get("armed") or not status.get("lidar_ready") or not status.get("odom_ready"):
                 self.speak(self.describe_status(status) + " No puedo moverme hasta cumplir las condiciones de seguridad.")
                 return True
-            signed_distance = -abs(distance) if "retroced" in text else abs(distance)
+            signed_distance = -abs(distance) if ("retroced" in text or "atras" in text) else abs(distance)
             if "regresa" in text or "regresar" in text or "mismo lugar" in text:
                 sequence = (("move", signed_distance), ("turn", 180), ("move", signed_distance), ("turn", 180))
                 for operation, value in sequence:
@@ -262,7 +475,9 @@ class VoiceAssistant:
             if degrees is None and "vuelta completa" in text:
                 degrees = 360.0
             if degrees is None:
-                self.speak("Indica el giro en grados y la dirección.")
+                self.pending_command = text
+                self.pending_until = time.monotonic() + LISTEN_WINDOW_SECONDS
+                self.speak("¿Cuántos grados y hacia qué dirección?")
                 return True
             degrees = -abs(degrees) if "derecha" in text else abs(degrees)
             status = self.run_robot("status")
@@ -293,20 +508,30 @@ class VoiceAssistant:
         if contains_phrase(normalized, STOP_PHRASES):
             self.emergency_stop()
             self.listen_until = 0.0
+            self.pending_command = None
+            self.pending_until = 0.0
             return
         if partial or self.speaking.is_set():
             return
 
-        for phrase in WAKE_PHRASES:
-            position = normalized.find(phrase)
-            if position >= 0:
-                command = normalized[position + len(phrase):].strip()
-                if command:
-                    self.enqueue(command)
-                else:
-                    self.listen_until = time.monotonic() + LISTEN_WINDOW_SECONDS
-                    threading.Thread(target=self.speak, args=("Te escucho.",), daemon=True).start()
-                return
+        heard_wake, command = extract_wake_command(normalized)
+        if heard_wake:
+            if command:
+                self.enqueue(command)
+            else:
+                self.listen_until = time.monotonic() + LISTEN_WINDOW_SECONDS
+                threading.Thread(target=self.speak, args=("Te escucho.",), daemon=True).start()
+            return
+
+        if self.pending_command and time.monotonic() < self.pending_until:
+            command = self.pending_command + " " + normalized
+            self.pending_command = None
+            self.pending_until = 0.0
+            self.enqueue(command)
+            return
+        if self.pending_command:
+            self.pending_command = None
+            self.pending_until = 0.0
 
         if time.monotonic() < self.listen_until:
             self.listen_until = 0.0
@@ -347,7 +572,10 @@ class VoiceAssistant:
                         recognizer.Reset()
                         continue
                     if recognizer.AcceptWaveform(chunk):
-                        self.handle_text(json.loads(recognizer.Result()).get("text", ""))
+                        recognized = json.loads(recognizer.Result()).get("text", "")
+                        if recognized:
+                            logging.info("Audio reconocido: %s", recognized)
+                        self.handle_text(recognized)
                     else:
                         self.handle_text(
                             json.loads(recognizer.PartialResult()).get("partial", ""),

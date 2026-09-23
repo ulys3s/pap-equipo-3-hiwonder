@@ -1,0 +1,1 @@
+ulisex ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff

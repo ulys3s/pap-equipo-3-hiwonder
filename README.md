@@ -17,10 +17,13 @@ español mediante OpenClaw y Ollama.
 - YOLOv5 TensorRT incluido por HiWonder: carga correctamente.
 - Cámara Orbbec Astra Pro Plus RGB-D y YOLO: validados en un arranque en frío.
 - Voz en español: instalada con Vosk, eSpeak-NG y rutas deterministas seguras.
-- Telegram: bot privado activo con estado, batería, visión, mapa y paro deterministas.
-- SLAM: mapa generado y exportado a PNG/PGM/YAML; envío por Telegram validado.
-- Wi-Fi USB Edimax: controlador instalado; falta autenticar `wlan1` en ITESO.
-- Recorrido completo del cuarto y pruebas físicas: pendientes.
+- Telegram: bot privado con estado, batería, visión, mapa, paro, inspección local
+  y exploración autónoma por fronteras del mapa.
+- SLAM: mapa 2D, recorrido, ZIP ROS y nube 3D PLY; corregida la deriva estática del EKF.
+- Seguridad LiDAR: sectores de obstáculos transformados con el montaje real de
+  180° entre `base_footprint` y `lidar_frame`.
+- Wi-Fi USB Edimax: `wlan1` escanea ITESO Segura; falta ingresar credenciales 802.1X.
+- Prueba física supervisada del recorrido completo del laboratorio: pendiente.
 
 El servicio original de HiWonder **no fue eliminado**. Se conserva como
 `start_app_node.service` y puede restaurarse en cualquier momento.
@@ -40,8 +43,11 @@ El servicio original de HiWonder **no fue eliminado**. Se conserva como
 
 La API escucha exclusivamente en `127.0.0.1:8765`. Observar y detener siempre
 está permitido; avanzar o girar exige armar manualmente el robot desde una
-terminal interactiva. Cada avance está limitado a 2 m y se cancela si falta
-LIDAR, odometría o tiempo de ejecución.
+terminal interactiva, salvo el modo automático expresamente configurado al
+arranque para este prototipo. Cada avance manual está limitado a 2 m. La misión
+de fronteras usa segmentos de 8 cm a 5 cm/s, maniobra antes de 42 cm al frente o
+27 cm a los lados y conserva paros duros a 30/20 cm. Se cancela si falta LIDAR,
+odometría, batería suficiente o tiempo de ejecución.
 
 No se deben realizar pruebas de movimiento con el robot elevado, con batería
 baja o sin un área despejada y una persona junto al interruptor físico.

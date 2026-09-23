@@ -9,6 +9,7 @@ Type=simple
 User=ubuntu
 Environment=HOME=/home/ubuntu
 Environment=ROS_DOMAIN_ID=0
+Environment=PAP_AUTO_ARM_ON_BOOT=1
 ExecStart=/bin/bash -lc 'source /opt/ros/humble/setup.bash; source /home/ubuntu/ros2_ws/install/setup.bash; exec /usr/bin/python3 /opt/pap-robot/jetauto_bridge.py'
 Restart=on-failure
 RestartSec=3
