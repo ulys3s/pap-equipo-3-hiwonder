@@ -208,7 +208,7 @@ class VoiceAssistant:
             ["/usr/local/bin/jetautoctl", *map(str, arguments)],
             text=True,
             capture_output=True,
-            timeout=180,
+            timeout=980,
             check=False,
         )
         try:
@@ -360,10 +360,11 @@ class VoiceAssistant:
                 self.speak(self.describe_status(status) + " No iniciaré el recorrido por seguridad.")
                 return True
             self.speak(
-                "Iniciaré el mapeo del laboratorio en segmentos cortos con evasión lidar. "
-                "Puedes decir alto para cancelarlo."
+                "Iniciaré la exploración por fronteras del mapa, con treinta centímetros "
+                "al frente y veinte centímetros laterales como límites mínimos. Terminaré "
+                "cuando no queden zonas desconocidas alcanzables. Puedes decir alto para cancelarlo."
             )
-            result = self.run_robot("explore-slam", "--seconds", 90, "--max-distance", 4.0)
+            result = self.run_robot("explore-slam", "--seconds", 900, "--max-distance", 25.0)
             if not result.get("ok"):
                 self.speak("Interrumpí el mapeo: " + result.get("error", "error desconocido"))
                 return True
@@ -376,8 +377,13 @@ class VoiceAssistant:
                 self.queue_telegram("photo", result["png"], caption="Mapa SLAM autónomo del laboratorio")
                 self.queue_telegram(
                     "document", result["archive"],
-                    caption="Paquete ROS: YAML, PGM, PNG original y vista previa.",
+                    caption="Paquete ROS con mapa 2D y nube 3D PLY.",
                 )
+                if result.get("ply"):
+                    self.queue_telegram(
+                        "document", result["ply"],
+                        caption="Modelo 3D PLY del laboratorio para MeshLab o CloudCompare.",
+                    )
                 self.speak(summary + " Envié el mapa y los archivos a Telegram.")
             except Exception as exc:
                 logging.exception("No se pudo enviar el mapeo por Telegram")
@@ -399,8 +405,10 @@ class VoiceAssistant:
                     self.queue_telegram("photo", result["png"], caption="Mapa SLAM del barrido local")
                     self.queue_telegram(
                         "document", result["archive"],
-                        caption="Paquete ROS: YAML, PGM, PNG original y vista previa.",
+                        caption="Paquete ROS con mapa 2D y nube 3D PLY.",
                     )
+                    if result.get("ply"):
+                        self.queue_telegram("document", result["ply"], caption="Nube 3D PLY acumulada.")
                     self.speak("Inspección terminada. Guardé el mapa y lo envié a Telegram.")
                 except Exception as exc:
                     self.speak("Inspección terminada y mapa guardado, pero no pude enviarlo: " + str(exc))
@@ -416,8 +424,10 @@ class VoiceAssistant:
                         self.queue_telegram(
                             "document",
                             result["archive"],
-                            caption="Paquete ROS: YAML, PGM, PNG original y vista previa.",
+                            caption="Paquete ROS con mapa 2D y nube 3D PLY.",
                         )
+                        if result.get("ply"):
+                            self.queue_telegram("document", result["ply"], caption="Nube 3D PLY acumulada.")
                         self.speak("Guardé el mapa y lo envié al chat de Telegram.")
                     except Exception as exc:
                         logging.exception("No se pudo poner el mapa en Telegram")

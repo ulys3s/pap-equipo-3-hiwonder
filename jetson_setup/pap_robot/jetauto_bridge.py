@@ -7,6 +7,7 @@ import os
 import threading
 import time
 import zipfile
+from collections import deque
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -16,13 +17,17 @@ import rclpy
 from geometry_msgs.msg import Twist
 from interfaces.msg import ObjectsInfo
 from nav_msgs.msg import OccupancyGrid, Odometry
+from rclpy.duration import Duration
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
-from sensor_msgs.msg import Image, LaserScan
+from rclpy.time import Time
+from sensor_msgs.msg import Image, LaserScan, PointCloud2
+from sensor_msgs_py import point_cloud2
 from std_msgs.msg import UInt16
 from std_srvs.srv import Trigger
+from tf2_ros import Buffer, TransformException, TransformListener
 
 
 HOST = "127.0.0.1"
@@ -30,18 +35,32 @@ PORT = 8765
 MAX_DISTANCE_M = 2.0
 MAX_TURN_DEG = 360.0
 ARM_MAX_SECONDS = 300
-STOP_DISTANCE_M = 0.45
+# Distancias LiDAR medidas desde el sensor. El robot empieza a maniobrar antes
+# de estos límites y los usa como paro duro, no como punto inicial de frenado.
+FRONT_HARD_STOP_M = 0.30
+SIDE_HARD_STOP_M = 0.20
+FRONT_MANEUVER_M = 0.42
+SIDE_MANEUVER_M = 0.27
+TURN_HARD_STOP_M = 0.20
 MIN_MOTION_BATTERY_MV = 10500
 MIN_INSPECTION_BATTERY_MV = 11000
 MAP_DIRECTORY = "/var/lib/pap-robot/maps"
 CAPTURE_DIRECTORY = "/var/lib/pap-robot/captures"
 MAP_PREVIEW_MAX_PX = 1200
-EXPLORE_MIN_SECONDS = 30
-EXPLORE_MAX_SECONDS = 140
-EXPLORE_DEFAULT_SECONDS = 90
-EXPLORE_MAX_DISTANCE_M = 6.0
-EXPLORE_SEGMENT_M = 0.25
-EXPLORE_FRONT_CLEAR_M = 0.75
+EXPLORE_MIN_SECONDS = 60
+EXPLORE_MAX_SECONDS = 900
+EXPLORE_DEFAULT_SECONDS = 900
+EXPLORE_MAX_DISTANCE_M = 30.0
+EXPLORE_DEFAULT_DISTANCE_M = 25.0
+EXPLORE_SEGMENT_M = 0.08
+EXPLORE_SPEED_MPS = 0.05
+EXPLORE_FRONTIER_MIN_CELLS = 4
+EXPLORE_FRONTIER_REACHED_M = 0.32
+EXPLORE_FAILED_GOAL_RADIUS_M = 0.55
+EXPLORE_NO_FRONTIER_ROUNDS = 3
+POINT_CLOUD_PERIOD_S = 0.8
+POINT_CLOUD_VOXEL_M = 0.05
+POINT_CLOUD_MAX_POINTS = 350000
 LIDAR_YAW_OFFSET_RAD = math.radians(float(os.environ.get("PAP_LIDAR_YAW_DEG", "180")))
 AUTO_ARM_ON_BOOT = os.environ.get("PAP_AUTO_ARM_ON_BOOT", "0").strip().lower() in (
     "1", "true", "yes", "on",
@@ -82,6 +101,12 @@ class JetAutoBridge(Node):
         self.objects_time = 0.0
         self.map_msg = None
         self.map_time = 0.0
+        self.cloud_time = 0.0
+        self.cloud_last_processed = 0.0
+        self.cloud_voxels = {}
+        self.exploration_trace = []
+        self.tf_buffer = Buffer(cache_time=Duration(seconds=30.0))
+        self.tf_listener = TransformListener(self.tf_buffer, self)
         self.auto_arm_on_boot = AUTO_ARM_ON_BOOT
         self.armed_until = float("inf") if self.auto_arm_on_boot else 0.0
         self.stop_generation = 0
@@ -93,6 +118,12 @@ class JetAutoBridge(Node):
         self.create_subscription(LaserScan, "/scan", self._on_scan, qos_profile_sensor_data)
         self.create_subscription(Image, "/depth_cam/depth/image_raw", self._on_depth, qos_profile_sensor_data)
         self.create_subscription(Image, "/depth_cam/rgb/image_raw", self._on_rgb, qos_profile_sensor_data)
+        self.create_subscription(
+            PointCloud2,
+            "/depth_cam/depth/points",
+            self._on_point_cloud,
+            qos_profile_sensor_data,
+        )
         self.create_subscription(UInt16, "/ros_robot_controller/battery", self._on_battery, 10)
         self.create_subscription(ObjectsInfo, "/yolov5/object_detect", self._on_objects, 10)
         map_qos = QoSProfile(
@@ -202,6 +233,50 @@ class JetAutoBridge(Node):
             self.map_msg = msg
             self.map_time = time.monotonic()
 
+    def _on_point_cloud(self, msg):
+        """Accumulate a bounded, voxelized 3-D point cloud in the SLAM frame."""
+        now = time.monotonic()
+        if now - self.cloud_last_processed < POINT_CLOUD_PERIOD_S:
+            return
+        self.cloud_last_processed = now
+        try:
+            transform = self.tf_buffer.lookup_transform(
+                "map", msg.header.frame_id, Time(), timeout=Duration(seconds=0.20)
+            )
+            points = point_cloud2.read_points_numpy(
+                msg, field_names=("x", "y", "z"), skip_nans=True
+            )
+            if points.size == 0:
+                return
+            points = np.asarray(points, dtype=np.float32).reshape(-1, 3)[::12]
+            # Keep useful room geometry while discarding the robot and far noise.
+            ranges = np.linalg.norm(points, axis=1)
+            points = points[(ranges > 0.18) & (ranges < 5.0)]
+            if points.size == 0:
+                return
+
+            t = transform.transform.translation
+            q = transform.transform.rotation
+            rotation = np.array([
+                [1 - 2 * (q.y*q.y + q.z*q.z), 2 * (q.x*q.y - q.z*q.w), 2 * (q.x*q.z + q.y*q.w)],
+                [2 * (q.x*q.y + q.z*q.w), 1 - 2 * (q.x*q.x + q.z*q.z), 2 * (q.y*q.z - q.x*q.w)],
+                [2 * (q.x*q.z - q.y*q.w), 2 * (q.y*q.z + q.x*q.w), 1 - 2 * (q.x*q.x + q.y*q.y)],
+            ], dtype=np.float32)
+            points = points @ rotation.T
+            points += np.array([t.x, t.y, t.z], dtype=np.float32)
+            # Ignore floor/ceiling outliers but retain desks, walls and objects.
+            points = points[(points[:, 2] > -0.05) & (points[:, 2] < 2.8)]
+            voxels = np.floor(points / POINT_CLOUD_VOXEL_M).astype(np.int32)
+            with self.state_lock:
+                for key, point in zip(map(tuple, voxels), points):
+                    if key not in self.cloud_voxels:
+                        self.cloud_voxels[key] = tuple(map(float, point))
+                        if len(self.cloud_voxels) >= POINT_CLOUD_MAX_POINTS:
+                            break
+                self.cloud_time = now
+        except (TransformException, ValueError, IndexError) as exc:
+            self.get_logger().debug("Nube 3D omitida: %s" % exc)
+
     def _fresh(self, timestamp, max_age=2.0):
         return timestamp > 0 and time.monotonic() - timestamp <= max_age
 
@@ -307,11 +382,15 @@ class JetAutoBridge(Node):
                 "camera_encoding": self.rgb_encoding,
                 "camera_size": None if self.rgb is None else [int(self.rgb.shape[1]), int(self.rgb.shape[0])],
                 "depth_ready": self._fresh(self.depth_time),
+                "point_cloud_ready": self._fresh(self.cloud_time, 5.0),
+                "point_cloud_points": len(self.cloud_voxels),
                 "map_ready": self._fresh(self.map_time, 10.0),
                 "battery_raw": self.battery_mv,
                 "front_clearance_m": self._nearest(1),
                 "rear_clearance_m": self._nearest(-1),
                 "surround_clearance_m": self._minimum_clearance(),
+                "front_hard_stop_m": FRONT_HARD_STOP_M,
+                "side_hard_stop_m": SIDE_HARD_STOP_M,
                 "last_stop_reason": self.last_stop_reason,
             }
             if odom is not None:
@@ -361,7 +440,7 @@ class JetAutoBridge(Node):
                     clearance = self._nearest(direction)
                     if clearance is None:
                         raise RuntimeError("Se perdió el LIDAR")
-                    if clearance < STOP_DISTANCE_M:
+                    if clearance < FRONT_HARD_STOP_M:
                         raise RuntimeError("Obstáculo a %.2f m" % clearance)
                     with self.state_lock:
                         if not self._fresh(self.odom_time):
@@ -395,7 +474,7 @@ class JetAutoBridge(Node):
         with self.motion_lock:
             self._motion_precheck()
             clearance = self._minimum_clearance()
-            if clearance is None or clearance < 0.40:
+            if clearance is None or clearance < TURN_HARD_STOP_M:
                 raise RuntimeError("No hay espacio suficiente para girar")
             with self.state_lock:
                 motion_generation = self.stop_generation
@@ -644,13 +723,137 @@ class JetAutoBridge(Node):
         saved["observations"] = observations
         return saved
 
-    def explore_slam(self, duration_s=EXPLORE_DEFAULT_SECONDS, max_distance_m=4.0):
-        """Build a map with a bounded reactive LiDAR exploration.
+    def _map_pose(self):
+        try:
+            transform = self.tf_buffer.lookup_transform(
+                "map", "base_footprint", Time(), timeout=Duration(seconds=0.35)
+            )
+        except TransformException as exc:
+            raise RuntimeError("No está disponible la pose global map→base_footprint: %s" % exc)
+        p = transform.transform.translation
+        return float(p.x), float(p.y), yaw_from_quaternion(transform.transform.rotation)
 
-        This is deliberately conservative: it advances in 25 cm segments, chooses
-        the clearer side when it meets an obstacle, and preserves the existing
-        arming, battery, odometry and LiDAR interlocks on every segment.
-        """
+    @staticmethod
+    def _world_to_grid(msg, x, y):
+        origin = msg.info.origin
+        yaw = yaw_from_quaternion(origin.orientation)
+        dx, dy = x - origin.position.x, y - origin.position.y
+        local_x = math.cos(yaw) * dx + math.sin(yaw) * dy
+        local_y = -math.sin(yaw) * dx + math.cos(yaw) * dy
+        return int(math.floor(local_x / msg.info.resolution)), int(math.floor(local_y / msg.info.resolution))
+
+    @staticmethod
+    def _grid_to_world(msg, gx, gy):
+        origin = msg.info.origin
+        yaw = yaw_from_quaternion(origin.orientation)
+        local_x = (gx + 0.5) * msg.info.resolution
+        local_y = (gy + 0.5) * msg.info.resolution
+        x = origin.position.x + math.cos(yaw) * local_x - math.sin(yaw) * local_y
+        y = origin.position.y + math.sin(yaw) * local_x + math.cos(yaw) * local_y
+        return float(x), float(y)
+
+    def _frontier_path(self, msg, robot_x, robot_y, excluded_goals):
+        """Return a safe grid path to the best reachable free/unknown frontier."""
+        width, height = int(msg.info.width), int(msg.info.height)
+        values = np.asarray(msg.data, dtype=np.int16).reshape(height, width)
+        free = (values >= 0) & (values < 25)
+        occupied = values >= 65
+        unknown = values < 0
+
+        # Keep the robot center away from occupied cells while planning. The
+        # live LiDAR interlock separately enforces the exact hard limits.
+        radius_cells = max(1, int(math.ceil(SIDE_MANEUVER_M / msg.info.resolution)))
+        kernel_size = radius_cells * 2 + 1
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kernel_size, kernel_size))
+        inflated = cv2.dilate(occupied.astype(np.uint8), kernel).astype(bool)
+        traversable = free & ~inflated
+
+        start_x, start_y = self._world_to_grid(msg, robot_x, robot_y)
+        if not (0 <= start_x < width and 0 <= start_y < height):
+            raise RuntimeError("La pose del robot quedó fuera del mapa SLAM")
+        if not traversable[start_y, start_x]:
+            candidates = np.argwhere(traversable)
+            if not len(candidates):
+                return None
+            distances = (candidates[:, 1] - start_x) ** 2 + (candidates[:, 0] - start_y) ** 2
+            nearest = int(np.argmin(distances))
+            if distances[nearest] > (radius_cells + 3) ** 2:
+                return None
+            start_y, start_x = map(int, candidates[nearest])
+
+        adjacent_unknown = cv2.dilate(
+            unknown.astype(np.uint8), np.ones((3, 3), np.uint8)
+        ).astype(bool)
+        frontier = traversable & adjacent_unknown
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(frontier.astype(np.uint8), 8)
+        if count <= 1:
+            return None
+
+        distance = np.full((height, width), -1, dtype=np.int32)
+        previous = {}
+        queue_cells = deque([(start_x, start_y)])
+        distance[start_y, start_x] = 0
+        for_current = ((1, 0), (-1, 0), (0, 1), (0, -1))
+        while queue_cells:
+            x, y = queue_cells.popleft()
+            for dx, dy in for_current:
+                nx, ny = x + dx, y + dy
+                if not (0 <= nx < width and 0 <= ny < height):
+                    continue
+                if distance[ny, nx] >= 0 or not traversable[ny, nx]:
+                    continue
+                distance[ny, nx] = distance[y, x] + 1
+                previous[(nx, ny)] = (x, y)
+                queue_cells.append((nx, ny))
+
+        best = None
+        for label in range(1, count):
+            area = int(stats[label, cv2.CC_STAT_AREA])
+            if area < EXPLORE_FRONTIER_MIN_CELLS:
+                continue
+            cells = np.argwhere((labels == label) & (distance >= 0))
+            if not len(cells):
+                continue
+            center_y, center_x = np.mean(cells, axis=0)
+            order = np.argsort((cells[:, 1] - center_x) ** 2 + (cells[:, 0] - center_y) ** 2)
+            candidate = None
+            for index in order:
+                gy, gx = map(int, cells[index])
+                wx, wy = self._grid_to_world(msg, gx, gy)
+                if any(
+                    math.hypot(wx - fx, wy - fy) < EXPLORE_FAILED_GOAL_RADIUS_M
+                    for fx, fy in excluded_goals
+                ):
+                    continue
+                candidate = (gx, gy, wx, wy)
+                break
+            if candidate is None:
+                continue
+            gx, gy, wx, wy = candidate
+            score = int(distance[gy, gx]) - min(area, 100) * 0.05
+            if best is None or score < best[0]:
+                best = (score, gx, gy, wx, wy, area)
+        if best is None:
+            return None
+
+        _, goal_x, goal_y, world_x, world_y, area = best
+        path = [(goal_x, goal_y)]
+        cursor = (goal_x, goal_y)
+        while cursor != (start_x, start_y):
+            cursor = previous.get(cursor)
+            if cursor is None:
+                return None
+            path.append(cursor)
+        path.reverse()
+        return {
+            "path": path,
+            "goal": (world_x, world_y),
+            "frontier_cells": area,
+            "resolution": float(msg.info.resolution),
+        }
+
+    def explore_slam(self, duration_s=EXPLORE_DEFAULT_SECONDS, max_distance_m=EXPLORE_DEFAULT_DISTANCE_M):
+        """Explore reachable occupancy-grid frontiers with live LiDAR protection."""
         duration_s = int(clamp(int(duration_s), EXPLORE_MIN_SECONDS, EXPLORE_MAX_SECONDS))
         max_distance_m = clamp(float(max_distance_m), 0.5, EXPLORE_MAX_DISTANCE_M)
         with self.state_lock:
@@ -665,15 +868,21 @@ class JetAutoBridge(Node):
             )
 
         self.mission_cancel.clear()
+        with self.state_lock:
+            self.exploration_trace = []
         started = time.monotonic()
         travelled = 0.0
         segments = 0
         turns = 0
         turn_degrees = 0.0
-        last_turn = -1.0
+        no_frontier_rounds = 0
+        excluded_goals = []
+        visited_points = []
+        frontier_goals = 0
         interrupted = False
         finish_reason = "límite de tiempo alcanzado"
         warning = None
+        completed = False
 
         try:
             while time.monotonic() - started < duration_s and travelled < max_distance_m:
@@ -689,35 +898,84 @@ class JetAutoBridge(Node):
                     finish_reason = "batería por debajo de 11.0 V"
                     break
 
-                front = self._sector_clearance(0, 28)
-                left = self._sector_clearance(90, 32)
-                right = self._sector_clearance(-90, 32)
+                robot_x, robot_y, robot_yaw = self._map_pose()
+                visited_points.append((round(robot_x, 2), round(robot_y, 2)))
+                with self.state_lock:
+                    self.exploration_trace.append((float(robot_x), float(robot_y)))
+                    map_msg = self.map_msg
+                    map_fresh = self._fresh(self.map_time, 10.0)
+                if map_msg is None or not map_fresh:
+                    raise RuntimeError("Se perdió el mapa SLAM durante la exploración")
+                plan = self._frontier_path(map_msg, robot_x, robot_y, excluded_goals)
+                if plan is None:
+                    no_frontier_rounds += 1
+                    if no_frontier_rounds >= EXPLORE_NO_FRONTIER_ROUNDS:
+                        completed = True
+                        finish_reason = "sin fronteras desconocidas alcanzables; cobertura terminada"
+                        break
+                    scan_turn = 35.0 if no_frontier_rounds % 2 else -70.0
+                    self.turn(scan_turn, speed_rps=0.16)
+                    turns += 1
+                    turn_degrees += abs(scan_turn)
+                    time.sleep(0.8)
+                    continue
+                no_frontier_rounds = 0
+                goal_x, goal_y = plan["goal"]
+                if math.hypot(goal_x - robot_x, goal_y - robot_y) < EXPLORE_FRONTIER_REACHED_M:
+                    excluded_goals.append((goal_x, goal_y))
+                    frontier_goals += 1
+                    self.turn(28.0, speed_rps=0.16)
+                    turns += 1
+                    turn_degrees += 28.0
+                    time.sleep(0.6)
+                    continue
+
+                front = self._sector_clearance(0, 25)
+                left = self._sector_clearance(90, 28)
+                right = self._sector_clearance(-90, 28)
                 if front is None or left is None or right is None:
                     raise RuntimeError("Se perdió el LiDAR durante el mapeo")
 
-                if front >= EXPLORE_FRONT_CLEAR_M:
-                    segment = min(EXPLORE_SEGMENT_M, max_distance_m - travelled)
-                    moved = self.move(segment, speed_mps=0.07)
-                    measured = abs(float(moved.get("distance_measured_m", segment)))
-                    travelled += measured
-                    segments += 1
+                if front < FRONT_MANEUVER_M or min(left, right) < SIDE_MANEUVER_M:
+                    degrees = 55.0 if left >= right else -55.0
+                    self.turn(degrees, speed_rps=0.16)
+                    turn_degrees += abs(degrees)
+                    turns += 1
+                    excluded_goals.append((goal_x, goal_y))
+                    time.sleep(0.4)
                     continue
 
-                # Prefer the side with more free space. Alternate when both are
-                # effectively equal so that the robot does not oscillate in place.
-                if max(left, right) < 0.58:
-                    degrees = 180.0 if last_turn < 0 else -180.0
-                elif abs(left - right) < 0.15:
-                    degrees = 80.0 if last_turn < 0 else -80.0
-                else:
-                    degrees = 80.0 if left > right else -80.0
-                self.turn(degrees, speed_rps=0.20)
-                last_turn = degrees
-                turn_degrees += abs(degrees)
-                turns += 1
+                lookahead_cells = max(1, int(round(0.24 / plan["resolution"])))
+                waypoint_index = min(len(plan["path"]) - 1, lookahead_cells)
+                waypoint = plan["path"][waypoint_index]
+                waypoint_x, waypoint_y = self._grid_to_world(map_msg, waypoint[0], waypoint[1])
+                desired_yaw = math.atan2(waypoint_y - robot_y, waypoint_x - robot_x)
+                heading_error = math.degrees(angle_delta(desired_yaw, robot_yaw))
+                if abs(heading_error) > 7.0:
+                    degrees = clamp(heading_error, -60.0, 60.0)
+                    self.turn(degrees, speed_rps=0.16)
+                    turn_degrees += abs(degrees)
+                    turns += 1
+                    continue
+
+                segment = min(
+                    EXPLORE_SEGMENT_M,
+                    max_distance_m - travelled,
+                    max(0.03, front - FRONT_HARD_STOP_M),
+                )
+                try:
+                    moved = self.move(segment, speed_mps=EXPLORE_SPEED_MPS)
+                except RuntimeError as exc:
+                    if "Obstáculo" not in str(exc):
+                        raise
+                    excluded_goals.append((goal_x, goal_y))
+                    continue
+                measured = abs(float(moved.get("distance_measured_m", segment)))
+                travelled += measured
+                segments += 1
 
             if travelled >= max_distance_m:
-                finish_reason = "límite de distancia alcanzado"
+                finish_reason = "límite de distancia de seguridad alcanzado"
         except Exception as exc:
             interrupted = True
             finish_reason = str(exc)
@@ -729,12 +987,17 @@ class JetAutoBridge(Node):
         time.sleep(1.5)
         saved = self.save_map()
         saved.update({
-            "exploration": "reactive_lidar",
+            "exploration": "occupancy_frontier_lidar",
             "duration_s": round(time.monotonic() - started, 1),
             "travelled_m": round(travelled, 3),
             "segments": segments,
             "turns": turns,
             "turn_degrees": round(turn_degrees, 1),
+            "frontier_goals": frontier_goals,
+            "visited_positions": len(set(visited_points)),
+            "coverage_complete": completed,
+            "front_hard_stop_m": FRONT_HARD_STOP_M,
+            "side_hard_stop_m": SIDE_HARD_STOP_M,
             "interrupted": interrupted,
             "finish_reason": finish_reason,
         })
@@ -760,10 +1023,30 @@ class JetAutoBridge(Node):
             "unknown_cells": int(np.count_nonzero(values < 0)),
         }
 
+    def _save_point_cloud(self, path):
+        """Write the accumulated RGB-D room cloud as a standard binary PLY."""
+        with self.state_lock:
+            points = np.asarray(list(self.cloud_voxels.values()), dtype="<f4")
+        if points.ndim != 2 or points.shape[0] < 10:
+            return 0
+        header = (
+            "ply\n"
+            "format binary_little_endian 1.0\n"
+            "comment JetAuto PAP RGB-D point cloud in ROS map frame\n"
+            "element vertex %d\n"
+            "property float x\nproperty float y\nproperty float z\n"
+            "end_header\n" % points.shape[0]
+        ).encode("ascii")
+        with open(path, "wb") as stream:
+            stream.write(header)
+            points.tofile(stream)
+        return int(points.shape[0])
+
     def save_map(self):
         with self.state_lock:
             msg = self.map_msg
             fresh = self._fresh(self.map_time, 10.0)
+            exploration_trace = list(self.exploration_trace)
         if msg is None or not fresh:
             raise RuntimeError("SLAM no ha publicado un mapa reciente")
 
@@ -801,10 +1084,28 @@ class JetAutoBridge(Node):
             y0, y1 = max(0, int(ys.min()) - margin), min(image.shape[0], int(ys.max()) + margin + 1)
             crop = image[y0:y1, x0:x1]
         else:
+            x0, y0 = 0, 0
+            x1, y1 = image.shape[1], image.shape[0]
             crop = image
         scale = max(1, min(8, MAP_PREVIEW_MAX_PX // max(crop.shape)))
         enlarged = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
         preview = cv2.cvtColor(enlarged, cv2.COLOR_GRAY2BGR)
+        trace_pixels = []
+        for world_x, world_y in exploration_trace:
+            grid_x, grid_y = self._world_to_grid(msg, world_x, world_y)
+            image_x = grid_x
+            image_y = msg.info.height - 1 - grid_y
+            if x0 <= image_x < x1 and y0 <= image_y < y1:
+                trace_pixels.append((
+                    int((image_x - x0 + 0.5) * scale),
+                    int((image_y - y0 + 0.5) * scale),
+                ))
+        if len(trace_pixels) >= 2:
+            cv2.polylines(
+                preview, [np.asarray(trace_pixels, dtype=np.int32)], False,
+                (20, 100, 230), max(2, scale // 2), cv2.LINE_AA,
+            )
+            cv2.circle(preview, trace_pixels[-1], max(3, scale), (40, 180, 40), -1)
         header_h = 88
         canvas = np.full((preview.shape[0] + header_h, max(preview.shape[1], 640), 3), 245, dtype=np.uint8)
         xoff = (canvas.shape[1] - preview.shape[1]) // 2
@@ -821,13 +1122,31 @@ class JetAutoBridge(Node):
         cv2.putText(canvas, "libre", (157, 81), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (40, 40, 40), 1, cv2.LINE_AA)
         cv2.rectangle(canvas, (225, 70), (241, 82), (205, 205, 205), -1)
         cv2.putText(canvas, "desconocido", (247, 81), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (40, 40, 40), 1, cv2.LINE_AA)
+        cv2.line(canvas, (365, 76), (389, 76), (20, 100, 230), 3, cv2.LINE_AA)
+        cv2.putText(canvas, "recorrido", (395, 81), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (40, 40, 40), 1, cv2.LINE_AA)
         preview_png = stem + "_vista.png"
         if not cv2.imwrite(preview_png, canvas):
             raise RuntimeError("No se pudo escribir la vista previa")
 
+        ply_path = stem + "_3d.ply"
+        point_count = self._save_point_cloud(ply_path)
+        if point_count == 0:
+            ply_path = None
+        trace_csv = None
+        if exploration_trace:
+            trace_csv = stem + "_recorrido.csv"
+            with open(trace_csv, "w", encoding="utf-8") as stream:
+                stream.write("x_m,y_m\n")
+                for world_x, world_y in exploration_trace:
+                    stream.write("%.4f,%.4f\n" % (world_x, world_y))
         archive = stem + ".zip"
         with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
-            for path in (stem + ".yaml", stem + ".pgm", raw_png, preview_png):
+            paths = [stem + ".yaml", stem + ".pgm", raw_png, preview_png]
+            if ply_path:
+                paths.append(ply_path)
+            if trace_csv:
+                paths.append(trace_csv)
+            for path in paths:
                 bundle.write(path, arcname=os.path.basename(path))
         return {
             "ok": True,
@@ -836,6 +1155,9 @@ class JetAutoBridge(Node):
             "pgm": stem + ".pgm",
             "yaml": stem + ".yaml",
             "archive": archive,
+            "ply": ply_path,
+            "point_count_3d": point_count,
+            "trace_csv": trace_csv,
             "width": int(msg.info.width),
             "height": int(msg.info.height),
             "known_percent": round(known_pct, 1),
@@ -901,7 +1223,7 @@ class ApiHandler(BaseHTTPRequestHandler):
             elif self.path == "/explore/slam":
                 result = BRIDGE.explore_slam(
                     body.get("duration_s", EXPLORE_DEFAULT_SECONDS),
-                    body.get("max_distance_m", 4.0),
+                    body.get("max_distance_m", EXPLORE_DEFAULT_DISTANCE_M),
                 )
             elif self.path == "/search/local":
                 result = BRIDGE.search_local(body["target"])

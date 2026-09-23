@@ -9,8 +9,9 @@ Comandos de archivos:
 
 - `/foto`, “toma una foto” o “¿qué ves?”: captura la cámara RGB, ejecuta YOLO,
   dibuja los objetos/distancias y envía la imagen al chat.
-- `/mapa`, “envíame el mapa” o “envíame el SLAM”: manda una vista previa y
-  un ZIP con YAML, PGM y PNG.
+- `/mapa`, “envíame el mapa” o “envíame el SLAM”: manda una vista previa, un
+  ZIP con YAML/PGM/PNG y, cuando la cámara de profundidad está activa, una nube
+  3D voxelizada en formato PLY.
 - Una orden de voz como “envía una foto por Telegram” o “envía el mapa por
   Telegram” coloca los archivos en un buzón local que este servicio entrega al
   usuario autorizado.
@@ -19,14 +20,17 @@ Comandos de archivos:
   límite total de 2 m y paro por LiDAR.
 - “Haz un SLAM de la zona y envíalo” ejecuta una inspección giratoria local y
   entrega la vista previa y el paquete ROS.
-- `/explorar` o “mapea el laboratorio” ejecuta una exploración reactiva acotada:
-  hasta 90 segundos o 4 m, avance en segmentos de 25 cm, elección del lado más
-  libre con LiDAR y envío automático de la vista previa y el ZIP ROS. El robot
-  queda armado automáticamente al arrancar, requiere al menos 11.0 V y se
-  cancela con `/stop`. `jetautoctl disarm` lo bloquea hasta el siguiente reinicio.
+- `/explorar` o “mapea el laboratorio” ejecuta exploración por fronteras del
+  mapa de ocupación. Replanifica con el SLAM, registra las posiciones visitadas,
+  avanza a 5 cm/s en segmentos de 8 cm y termina cuando no quedan fronteras
+  alcanzables. Los paros duros son 30 cm al frente y 20 cm a los lados; empieza
+  a maniobrar antes. Los límites de 15 minutos, 25 m y 11.0 V son respaldos de
+  seguridad. Envía el mapa 2D, recorrido CSV, ZIP y PLY 3D; `/stop` lo cancela.
 
-La exploración reactiva sirve para levantar un mapa de un espacio despejado y
-supervisado; no sustituye planificación de fronteras con Nav2 en áreas complejas.
+La misión debe seguir supervisada. “Cobertura terminada” significa que el mapa
+ya no contiene fronteras alcanzables con los márgenes configurados; no garantiza
+ver detrás de puertas cerradas, objetos altos o superficies que la cámara/LiDAR
+no puedan medir.
 
 Apagado remoto:
 

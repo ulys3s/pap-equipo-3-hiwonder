@@ -16,7 +16,7 @@ def request(method, path, payload=None):
     req = urllib.request.Request(BASE + path, data=data, method=method)
     req.add_header("Content-Type", "application/json")
     try:
-        with urllib.request.urlopen(req, timeout=180) as response:
+        with urllib.request.urlopen(req, timeout=960) as response:
             result = json.load(response)
     except urllib.error.HTTPError as exc:
         try:
@@ -41,8 +41,8 @@ def main():
     sub.add_parser("map-save")
     sub.add_parser("inspect-local")
     explore = sub.add_parser("explore-slam")
-    explore.add_argument("--seconds", type=int, default=90)
-    explore.add_argument("--max-distance", type=float, default=4.0)
+    explore.add_argument("--seconds", type=int, default=900)
+    explore.add_argument("--max-distance", type=float, default=25.0)
     search = sub.add_parser("search")
     search.add_argument("target")
     find_forward = sub.add_parser("find-forward")

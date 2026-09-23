@@ -1,6 +1,6 @@
 # Estado técnico y trabajo pendiente
 
-Fecha de corte: 10 de septiembre de 2026.
+Fecha de corte: 22 de septiembre de 2026.
 
 ## Verificado en hardware
 
@@ -19,8 +19,8 @@ Fecha de corte: 10 de septiembre de 2026.
 | Cámara | Orbbec RGB-D validada; RGB y profundidad publican correctamente |
 | Voz | Vosk español y eSpeak-NG instalados; servicio automático activo |
 | Wi-Fi USB | Edimax EW-7611ULB reconocido como `wlan1`; escaneo de redes y detección de ITESO Segura validados |
-| SLAM | `slam_toolbox` activo; exportación ROS y vista previa legible dentro de un ZIP validadas |
-| Telegram | Puente privado activo; mapa, ZIP ROS, batería, visión, paro e inspección local implementados |
+| SLAM | `slam_toolbox` activo; mapa 2D, trayectoria CSV y nube RGB-D PLY validados |
+| Telegram | Puente privado activo; mapa 2D/3D, batería, visión, paro, inspección y exploración por fronteras implementados |
 
 ## Corrección de odometría y SLAM
 
@@ -41,8 +41,9 @@ odometría recientes, 40 cm libres alrededor y al menos 11.0 V. `/stop`, `alto`
 o `detente` pueden cancelarla.
 
 El mapa se entrega con una vista previa recortada y escalada sin interpolación.
-El ZIP contiene YAML, PGM, PNG original y la vista previa; el porcentaje de área
-observada se muestra para distinguir un mapa preliminar de uno utilizable.
+La trayectoria se dibuja sobre esa vista y se exporta como CSV. El ZIP contiene
+YAML, PGM, PNG, recorrido y una nube 3D PLY de la cámara de profundidad. El PLY
+puede abrirse con MeshLab o CloudCompare.
 
 ## Batería
 
@@ -73,9 +74,8 @@ solo atiende preguntas conversacionales. Las palabras `alto`, `detente`,
 3. Con batería mayor a 11.0 V, validar 40 cm libres alrededor y un giro de 90°.
 4. Hacer pruebas físicas graduales: 0.25 m, 90°, 1 m y retorno.
 5. Validar la inspección local de 360° y su ZIP desde Telegram.
-6. Recorrer el cuarto de forma supervisada para completar el mapa SLAM.
-7. Levantar y validar Nav2 antes de habilitar exploración autónoma del cuarto.
-8. Conectar `wlan1` a ITESO Segura con credenciales ingresadas localmente.
+6. Ejecutar `/explorar` con supervisión y validar el recorrido completo del laboratorio.
+7. Afinar umbrales si muebles bajos no producen retornos LiDAR confiables.
 
 ## Criterios de aceptación
 

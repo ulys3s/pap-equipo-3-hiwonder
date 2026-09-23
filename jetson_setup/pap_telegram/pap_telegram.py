@@ -68,7 +68,7 @@ def requested_target(text):
 def robot_call(*arguments):
     proc = subprocess.run(
         ["/usr/local/bin/jetautoctl", *map(str, arguments)],
-        text=True, capture_output=True, timeout=180, check=False,
+        text=True, capture_output=True, timeout=980, check=False,
     )
     try:
         return json.loads(proc.stdout)
@@ -392,10 +392,13 @@ class TelegramBot:
                     return
                 self.send(
                     chat_id,
-                    "Iniciaré un mapeo autónomo conservador: hasta 90 segundos o 4 metros, "
-                    "en segmentos de 25 cm con evasión LiDAR. Puedes cancelarlo con /stop.",
+                    "Iniciaré la exploración por fronteras del mapa. Avanzaré lentamente en "
+                    "segmentos de 8 cm, con paro mínimo a 30 cm al frente y 20 cm a los lados. "
+                    "Terminaré cuando no queden zonas desconocidas alcanzables; los límites de "
+                    "15 minutos, 25 metros y batería son protecciones de respaldo. Puedes "
+                    "cancelarlo con /stop.",
                 )
-                result = robot_call("explore-slam", "--seconds", 90, "--max-distance", 4.0)
+                result = robot_call("explore-slam", "--seconds", 900, "--max-distance", 25.0)
                 if not result.get("ok"):
                     self.send(chat_id, "Mapeo interrumpido: " + result.get("error", "error desconocido"))
                     return
@@ -412,8 +415,13 @@ class TelegramBot:
                 )
                 self.send_file(
                     chat_id, result["archive"],
-                    caption="Paquete ROS completo: YAML, PGM, PNG original y vista previa.",
+                    caption="Paquete completo: YAML, PGM, imágenes y nube 3D PLY cuando esté disponible.",
                 )
+                if result.get("ply"):
+                    self.send_file(
+                        chat_id, result["ply"],
+                        caption=f"Modelo 3D del laboratorio: {result.get('point_count_3d', 0)} puntos; ábrelo con MeshLab o CloudCompare.",
+                    )
                 return
             map_scan_request = any(phrase in clean for phrase in (
                 "haz un slam", "hacer un slam", "slam de la zona", "mapea la zona",
@@ -441,6 +449,8 @@ class TelegramBot:
                 self.send(chat_id, summary)
                 self.send_file(chat_id, result["png"], method="sendPhoto", field="photo", caption="Mapa al finalizar la inspección")
                 self.send_file(chat_id, result["archive"], caption="Paquete ROS completo de la inspección.")
+                if result.get("ply"):
+                    self.send_file(chat_id, result["ply"], caption="Nube 3D PLY acumulada por la cámara de profundidad.")
                 return
             if "mapa" in clean or "mapeo" in clean or "slam" in clean or clean == "/mapa":
                 self.send(chat_id, "Guardando el mapa SLAM actual…")
@@ -455,8 +465,10 @@ class TelegramBot:
                 self.send_file(chat_id, result["png"], method="sendPhoto", field="photo", caption=caption)
                 self.send_file(
                     chat_id, result["archive"],
-                    caption="Paquete ROS completo: YAML, PGM, PNG original y vista previa.",
+                    caption="Paquete completo: YAML, PGM, imágenes y nube 3D PLY cuando esté disponible.",
                 )
+                if result.get("ply"):
+                    self.send_file(chat_id, result["ply"], caption="Nube 3D PLY acumulada por la cámara de profundidad.")
                 return
 
             distance = numeric_value(clean, r"m|metro|metros")
