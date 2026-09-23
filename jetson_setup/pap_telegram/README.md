@@ -28,5 +28,15 @@ Comandos de archivos:
 La exploración reactiva sirve para levantar un mapa de un espacio despejado y
 supervisado; no sustituye planificación de fronteras con Nav2 en áreas complejas.
 
+Apagado remoto:
+
+- `/apagar` crea un código de confirmación válido durante 90 segundos.
+- `/confirmar CODIGO` detiene y desarma el robot, confirma por chat y apaga la
+  Jetson unos segundos después.
+- `/cancelar_apagado` elimina una solicitud pendiente.
+
+El usuario del servicio solo recibe permiso `sudo` para ejecutar exactamente
+`/usr/bin/systemctl poweroff`; el bot no obtiene permisos administrativos generales.
+
 El token se reutiliza desde el archivo privado creado por
 `configure-telegram.sh`; no forma parte del repositorio.

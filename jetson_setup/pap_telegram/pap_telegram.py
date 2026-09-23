@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import subprocess
 import time
 import unicodedata
@@ -12,7 +13,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from threading import Thread
+from threading import Lock, Thread
 
 
 TOKEN_FILE = os.environ.get("PAP_TELEGRAM_TOKEN_FILE", "/home/ulisex/.config/openclaw/telegram-token")
@@ -23,6 +24,8 @@ OPENCLAW_BIN = os.environ.get(
     "PAP_OPENCLAW_BIN", "/home/ulisex/.nvm/versions/node/v22.23.2/bin/openclaw"
 )
 OUTBOX_DIRECTORY = os.environ.get("PAP_TELEGRAM_OUTBOX", "/var/lib/pap-telegram/outbox")
+POWEROFF_CONFIRM_SECONDS = 90
+POWEROFF_COMMAND = ("/usr/bin/sudo", "-n", "/usr/bin/systemctl", "poweroff")
 ALLOWED_ARTIFACT_ROOTS = (
     "/var/lib/pap-robot/maps/",
     "/var/lib/pap-robot/captures/",
@@ -115,6 +118,8 @@ class TelegramBot:
         self.base = f"https://api.telegram.org/bot{self.token}/"
         self.offset = 0
         self.workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pap-telegram")
+        self.poweroff_lock = Lock()
+        self.poweroff_requests = {}
         os.makedirs(OUTBOX_DIRECTORY, mode=0o700, exist_ok=True)
         self.outbox_thread = Thread(target=self.process_outbox, daemon=True, name="pap-telegram-outbox")
 
@@ -216,16 +221,95 @@ class TelegramBot:
         answer = " ".join(item.get("text", "") for item in data.get("result", {}).get("payloads", []))
         return answer.strip() or "No obtuve una respuesta del modelo local."
 
+    def request_poweroff(self, user_id):
+        code = "%06d" % secrets.randbelow(1000000)
+        with self.poweroff_lock:
+            self.poweroff_requests[int(user_id)] = (
+                code,
+                time.monotonic() + POWEROFF_CONFIRM_SECONDS,
+            )
+        return code
+
+    def confirm_poweroff(self, user_id, code):
+        with self.poweroff_lock:
+            request = self.poweroff_requests.pop(int(user_id), None)
+        if request is None:
+            return False
+        expected, expires_at = request
+        return time.monotonic() <= expires_at and secrets.compare_digest(expected, code)
+
+    def cancel_poweroff(self, user_id):
+        with self.poweroff_lock:
+            return self.poweroff_requests.pop(int(user_id), None) is not None
+
+    def poweroff(self, chat_id):
+        """Stop motion, disarm, then perform the narrowly authorized shutdown."""
+        try:
+            robot_call("stop")
+            robot_call("disarm")
+            time.sleep(3)
+            proc = subprocess.run(
+                POWEROFF_COMMAND,
+                text=True,
+                capture_output=True,
+                timeout=15,
+                check=False,
+            )
+            if proc.returncode:
+                error = proc.stderr.strip() or "systemctl poweroff falló"
+                logging.error("No se pudo apagar la Jetson: %s", error)
+                self.send(chat_id, "No pude apagar la Jetson: " + error)
+        except Exception:
+            logging.exception("Falló el apagado solicitado por Telegram")
+            try:
+                self.send(chat_id, "El apagado falló. La Jetson permanece encendida y el robot quedó detenido.")
+            except Exception:
+                logging.exception("No se pudo informar el fallo de apagado")
+
     def handle(self, chat_id, user_id, text):
         try:
             clean = normalize(text)
             if clean in ("/start", "/ayuda", "ayuda"):
                 self.send(
                     chat_id,
-                    "JetAuto PAP listo. Comandos: /foto, /mapa, /explorar, /estado y /stop. "
+                    "JetAuto PAP listo. Comandos: /foto, /mapa, /explorar, /estado, "
+                    "/stop y /apagar. "
                     "También puedes escribir: qué ves, envíame el mapa SLAM, batería, "
                     "mapea el laboratorio, avanza N metros, gira N grados o detente.",
                 )
+                return
+            if clean == "/apagar":
+                code = self.request_poweroff(user_id)
+                self.send(
+                    chat_id,
+                    "Solicitud de apagado creada. Para detener, desarmar y apagar la Jetson "
+                    f"envía /confirmar {code} durante los próximos "
+                    f"{POWEROFF_CONFIRM_SECONDS} segundos. Para cancelar usa /cancelar_apagado.",
+                )
+                return
+            if clean in ("/cancelar apagado", "/cancelar-apagado"):
+                cancelled = self.cancel_poweroff(user_id)
+                self.send(
+                    chat_id,
+                    "Solicitud de apagado cancelada." if cancelled
+                    else "No había una solicitud de apagado pendiente.",
+                )
+                return
+            confirmation = re.fullmatch(r"/confirmar\s+([0-9]{6})", clean)
+            if confirmation:
+                if not self.confirm_poweroff(user_id, confirmation.group(1)):
+                    self.send(chat_id, "Código incorrecto o vencido. Usa /apagar para generar uno nuevo.")
+                    return
+                self.send(
+                    chat_id,
+                    "Confirmado. Detendré y desarmaré el robot; la Jetson se apagará en unos segundos.",
+                )
+                Thread(
+                    target=self.poweroff,
+                    args=(chat_id,),
+                    daemon=True,
+                    name="pap-telegram-poweroff",
+                ).start()
                 return
             if any(word in clean for word in ("detente", "alto", "para robot", "/stop")):
                 robot_call("stop")

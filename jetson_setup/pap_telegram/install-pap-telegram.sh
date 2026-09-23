@@ -13,11 +13,15 @@ if [[ ! "$allowed_users" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
   exit 1
 fi
 test -s /home/ulisex/.config/openclaw/telegram-token
+visudo -cf "$script_dir/pap-telegram-poweroff.sudoers"
 
 install -d -m 0755 /opt/pap-telegram /etc/pap-robot
 install -d -o ulisex -g ulisex -m 0700 /var/lib/pap-telegram/outbox
 install -m 0755 "$script_dir/pap_telegram.py" /opt/pap-telegram/
 install -m 0644 "$script_dir/pap-telegram.service" /etc/systemd/system/
+install -o root -g root -m 0440 \
+  "$script_dir/pap-telegram-poweroff.sudoers" \
+  /etc/sudoers.d/pap-telegram-poweroff
 env_tmp="$(mktemp /tmp/pap-telegram-env.XXXXXX)"
 trap 'rm -f -- "$env_tmp"' EXIT
 printf 'PAP_TELEGRAM_ALLOWED_USERS=%s\n' "$allowed_users" > "$env_tmp"
