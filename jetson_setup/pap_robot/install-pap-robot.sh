@@ -16,6 +16,9 @@ if [[ -f "$ekf_target" && ! -f "${ekf_target}.factory-pap-backup" ]]; then
   cp -p "$ekf_target" "${ekf_target}.factory-pap-backup"
 fi
 install -o ubuntu -g ubuntu -m 0644 "$script_dir/ekf-pap.yaml" "$ekf_target"
+install -m 0644 "$script_dir/slam2_artifacts.py" /opt/pap-robot/
+install -m 0755 "$script_dir/test_slam2_artifacts.py" /opt/pap-robot/
+install -m 0644 "$script_dir/../../matlab/pap_slam2_viewer.m" /opt/pap-robot/
 install -m 0755 "$script_dir/jetauto_bridge.py" /opt/pap-robot/
 install -m 0755 "$script_dir/jetautoctl" /usr/local/bin/
 install -m 0755 "$script_dir/restore-hiwonder-factory.sh" /opt/pap-robot/

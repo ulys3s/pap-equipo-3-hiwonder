@@ -22,6 +22,22 @@ Fecha de corte: 22 de septiembre de 2026.
 | SLAM | `slam_toolbox` activo; mapa 2D, trayectoria CSV y nube RGB-D PLY validados |
 | Telegram | Puente privado activo; mapa 2D/3D, batería, visión, paro, inspección y exploración por fronteras implementados |
 
+## Extensión SLAM 2 preparada sin hardware
+
+El 24 de septiembre se preparó la siguiente versión para instalar cuando la
+Jetson vuelva a estar conectada. Durante `/explorar`, mantiene YOLO activo,
+registra el cono de cobertura RGB-D y proyecta las detecciones con profundidad
+al marco `map`. El ZIP incorpora CSV de trayectoria/cobertura/detecciones,
+mapa de calor PNG, metadatos JSON, nube PLY y el visor
+`pap_slam2_viewer.m`.
+
+Las funciones numéricas de proyección, mapa de calor y escritura de artefactos
+pasaron pruebas locales con y sin OpenCV. El visor se ejecutó en MATLAB R2025a
+contra el paquete real `mapa_20260923T020104Z.zip`: leyó 20.84 % de área
+conocida y 37,650 puntos binarios PLY, y exportó correctamente una figura PNG.
+Falta desplegarlo con `jetson_setup/deploy-slam2-to-jetson.sh` y validar una
+misión con cámara/LiDAR conectados.
+
 ## Corrección de odometría y SLAM
 
 El 10 de septiembre se corrigió una deriva estática causada por la orientación

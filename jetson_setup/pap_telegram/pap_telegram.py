@@ -409,6 +409,14 @@ class TelegramBot:
                     f"{result.get('known_percent', 0):.1f} %. Motivo: "
                     f"{result.get('finish_reason', 'finalizado')}."
                 )
+                counts = result.get("object_counts") or {}
+                if counts:
+                    identified = ", ".join(
+                        f"{name}: {count}" for name, count in sorted(counts.items())
+                    )
+                    summary += " Objetos identificados: " + identified + "."
+                elif result.get("vision_warning"):
+                    summary += " Percepción semántica no disponible: " + result["vision_warning"]
                 self.send(chat_id, summary)
                 self.send_file(
                     chat_id, result["png"], method="sendPhoto", field="photo",
@@ -416,8 +424,13 @@ class TelegramBot:
                 )
                 self.send_file(
                     chat_id, result["archive"],
-                    caption="Paquete completo: YAML, PGM, imágenes y nube 3D PLY cuando esté disponible.",
+                    caption="Paquete SLAM 2: YAML, PGM, trayectoria, cobertura RGB-D, detecciones, mapa de calor, JSON y nube 3D PLY.",
                 )
+                if result.get("heatmap_png"):
+                    self.send_file(
+                        chat_id, result["heatmap_png"], method="sendPhoto", field="photo",
+                        caption="Mapa de calor de cobertura de cámara y objetos identificados",
+                    )
                 if result.get("ply"):
                     self.send_file(
                         chat_id, result["ply"],

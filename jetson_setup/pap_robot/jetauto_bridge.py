@@ -30,6 +30,8 @@ from std_msgs.msg import UInt16
 from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
 
+from slam2_artifacts import project_detection, write_slam2_artifacts
+
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -52,6 +54,7 @@ MIN_MOTION_BATTERY_MV = BATTERY_EMPTY_MV + (
 MIN_INSPECTION_BATTERY_MV = MIN_MOTION_BATTERY_MV
 MAP_DIRECTORY = "/var/lib/pap-robot/maps"
 CAPTURE_DIRECTORY = "/var/lib/pap-robot/captures"
+MATLAB_VIEWER_PATH = "/opt/pap-robot/pap_slam2_viewer.m"
 MAP_PREVIEW_MAX_PX = 1200
 EXPLORE_MIN_SECONDS = 60
 EXPLORE_MAX_SECONDS = 900
@@ -69,6 +72,9 @@ EXPLORE_NO_FRONTIER_ROUNDS = 4
 POINT_CLOUD_PERIOD_S = 0.8
 POINT_CLOUD_VOXEL_M = 0.05
 POINT_CLOUD_MAX_POINTS = 350000
+CAMERA_HFOV_DEG = float(os.environ.get("PAP_CAMERA_HFOV_DEG", "60"))
+CAMERA_SAMPLE_PERIOD_S = float(os.environ.get("PAP_CAMERA_SAMPLE_PERIOD_S", "2.0"))
+CAMERA_DEFAULT_RANGE_M = float(os.environ.get("PAP_CAMERA_DEFAULT_RANGE_M", "2.5"))
 LIDAR_YAW_OFFSET_RAD = math.radians(float(os.environ.get("PAP_LIDAR_YAW_DEG", "180")))
 AUTO_ARM_ON_BOOT = os.environ.get("PAP_AUTO_ARM_ON_BOOT", "0").strip().lower() in (
     "1", "true", "yes", "on",
@@ -118,6 +124,9 @@ class JetAutoBridge(Node):
         self.cloud_last_processed = 0.0
         self.cloud_voxels = {}
         self.exploration_trace = []
+        self.camera_samples = []
+        self.semantic_observations = []
+        self.last_camera_sample_time = 0.0
         self.tf_buffer = Buffer(cache_time=Duration(seconds=30.0))
         self.tf_listener = TransformListener(self.tf_buffer, self)
         self.auto_arm_on_boot = AUTO_ARM_ON_BOOT
@@ -301,6 +310,63 @@ class JetAutoBridge(Node):
                 self.cloud_time = now
         except (TransformException, ValueError, IndexError) as exc:
             self.get_logger().debug("Nube 3D omitida: %s" % exc)
+
+    def _sample_camera_semantics(self, robot_x, robot_y, robot_yaw, elapsed_s):
+        """Record RGB-D coverage and project fresh YOLO objects into ``map``."""
+        now = time.monotonic()
+        with self.state_lock:
+            if now - self.last_camera_sample_time < CAMERA_SAMPLE_PERIOD_S:
+                return
+            if not self._fresh(self.rgb_time, 3.0):
+                return
+            depth = self.depth
+            objects = list(self.objects) if self._fresh(self.objects_time, 3.0) else []
+            self.last_camera_sample_time = now
+
+        visible_range = CAMERA_DEFAULT_RANGE_M
+        if depth is not None:
+            image, scale = depth
+            sampled = image[::12, ::12].astype(np.float32, copy=False) * float(scale)
+            valid = sampled[np.isfinite(sampled) & (sampled > 0.20) & (sampled < 5.0)]
+            if valid.size:
+                visible_range = float(clamp(np.percentile(valid, 80.0), 0.5, 5.0))
+        sample = {
+            "time_s": round(float(elapsed_s), 3),
+            "x_m": round(float(robot_x), 4),
+            "y_m": round(float(robot_y), 4),
+            "yaw_deg": round(math.degrees(float(robot_yaw)), 3),
+            "range_m": round(float(visible_range), 3),
+            "hfov_deg": round(float(CAMERA_HFOV_DEG), 2),
+        }
+        projected = [
+            project_detection(
+                item, robot_x, robot_y, robot_yaw, elapsed_s, CAMERA_HFOV_DEG
+            )
+            for item in objects
+            if float(item.get("score") or 0.0) >= 0.45
+        ]
+
+        with self.state_lock:
+            self.camera_samples.append(sample)
+            for observation in projected:
+                duplicate = False
+                for previous in reversed(self.semantic_observations[-30:]):
+                    if previous.get("class") != observation.get("class"):
+                        continue
+                    if observation.get("world_x_m") is None or previous.get("world_x_m") is None:
+                        duplicate = abs(observation["time_s"] - previous["time_s"]) < 6.0
+                    else:
+                        separation = math.hypot(
+                            observation["world_x_m"] - previous["world_x_m"],
+                            observation["world_y_m"] - previous["world_y_m"],
+                        )
+                        duplicate = separation < 0.35 and abs(
+                            observation["time_s"] - previous["time_s"]
+                        ) < 10.0
+                    if duplicate:
+                        break
+                if not duplicate:
+                    self.semantic_observations.append(observation)
 
     def _fresh(self, timestamp, max_age=2.0):
         return timestamp > 0 and time.monotonic() - timestamp <= max_age
@@ -823,6 +889,11 @@ class JetAutoBridge(Node):
             self.map_time = 0.0
             self.cloud_voxels.clear()
             self.exploration_trace = []
+            self.camera_samples = []
+            self.semantic_observations = []
+            self.last_camera_sample_time = 0.0
+            self.objects = []
+            self.objects_time = 0.0
         deadline = time.monotonic() + 35.0
         while time.monotonic() < deadline:
             with self.state_lock:
@@ -984,6 +1055,17 @@ class JetAutoBridge(Node):
 
         self._reset_slam_session()
 
+        vision_active = False
+        vision_warning = None
+        try:
+            self._call_trigger(self.yolo_start, 4.0)
+            vision_active = True
+        except Exception as exc:
+            # LiDAR exploration remains useful if semantic perception is
+            # temporarily unavailable; report it explicitly in the package.
+            vision_warning = str(exc)
+            self.get_logger().warning("YOLO no disponible para SLAM 2: %s" % exc)
+
         self.mission_cancel.clear()
         with self.state_lock:
             self.exploration_trace = []
@@ -1021,6 +1103,9 @@ class JetAutoBridge(Node):
                     break
 
                 robot_x, robot_y, robot_yaw = self._map_pose()
+                self._sample_camera_semantics(
+                    robot_x, robot_y, robot_yaw, time.monotonic() - started
+                )
                 visited_points.append((round(robot_x, 2), round(robot_y, 2)))
                 with self.state_lock:
                     self.exploration_trace.append((float(robot_x), float(robot_y)))
@@ -1121,6 +1206,12 @@ class JetAutoBridge(Node):
             warning = str(exc)
         finally:
             self.stop("mapeo autónomo terminado", cancel_mission=False)
+            if vision_active:
+                try:
+                    self._call_trigger(self.yolo_stop, 3.0)
+                except Exception as exc:
+                    if not vision_warning:
+                        vision_warning = "No se pudo detener YOLO: %s" % exc
             self.get_logger().info(
                 "Exploración finalizada: %s; %.2f m; %d segmentos; %d giros"
                 % (finish_reason, travelled, segments, turns)
@@ -1146,6 +1237,8 @@ class JetAutoBridge(Node):
         })
         if warning:
             saved["warning"] = warning
+        if vision_warning:
+            saved["vision_warning"] = vision_warning
         return saved
 
     def map_status(self):
@@ -1190,6 +1283,8 @@ class JetAutoBridge(Node):
             msg = self.map_msg
             fresh = self._fresh(self.map_time, 10.0)
             exploration_trace = list(self.exploration_trace)
+            camera_samples = list(self.camera_samples)
+            semantic_observations = list(self.semantic_observations)
         if msg is None or not fresh:
             raise RuntimeError("SLAM no ha publicado un mapa reciente")
 
@@ -1275,6 +1370,17 @@ class JetAutoBridge(Node):
         point_count = self._save_point_cloud(ply_path)
         if point_count == 0:
             ply_path = None
+
+        slam2 = write_slam2_artifacts(
+            stem=stem,
+            values=values,
+            resolution_m=float(msg.info.resolution),
+            origin=(float(origin.position.x), float(origin.position.y), float(yaw)),
+            camera_samples=camera_samples,
+            detections=semantic_observations,
+            point_count_3d=point_count,
+            render=True,
+        )
         trace_csv = None
         if exploration_trace:
             trace_csv = stem + "_recorrido.csv"
@@ -1289,9 +1395,18 @@ class JetAutoBridge(Node):
                 paths.append(ply_path)
             if trace_csv:
                 paths.append(trace_csv)
+            paths.extend([
+                slam2["camera_coverage_csv"],
+                slam2["detections_csv"],
+                slam2["slam2_metadata_json"],
+            ])
+            if slam2.get("heatmap_png"):
+                paths.append(slam2["heatmap_png"])
+            if os.path.isfile(MATLAB_VIEWER_PATH):
+                paths.append(MATLAB_VIEWER_PATH)
             for path in paths:
                 bundle.write(path, arcname=os.path.basename(path))
-        return {
+        result = {
             "ok": True,
             "png": preview_png,
             "raw_png": raw_png,
@@ -1305,6 +1420,8 @@ class JetAutoBridge(Node):
             "height": int(msg.info.height),
             "known_percent": round(known_pct, 1),
         }
+        result.update(slam2)
+        return result
 
 
 BRIDGE = None

@@ -377,9 +377,14 @@ class VoiceAssistant:
             try:
                 self.queue_telegram("message", text=summary + " " + result.get("finish_reason", ""))
                 self.queue_telegram("photo", result["png"], caption="Mapa SLAM autónomo del laboratorio")
+                if result.get("heatmap_png"):
+                    self.queue_telegram(
+                        "photo", result["heatmap_png"],
+                        caption="Cobertura RGB-D y objetos identificados",
+                    )
                 self.queue_telegram(
                     "document", result["archive"],
-                    caption="Paquete ROS con mapa 2D y nube 3D PLY.",
+                    caption="Paquete SLAM 2 con mapa 2D, trayectoria, cobertura RGB-D, detecciones y nube 3D.",
                 )
                 if result.get("ply"):
                     self.queue_telegram(

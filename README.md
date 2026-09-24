@@ -22,6 +22,8 @@ español mediante OpenClaw y Ollama.
   y exploración autónoma por fronteras del mapa.
 - SLAM: mapa 2D, recorrido, ZIP ROS y nube 3D PLY; corregida la realimentación
   angular del EKF y reinicio de mapa por cada exploración.
+- SLAM 2: el ZIP incluye cobertura RGB-D, mapa de calor, detecciones YOLO
+  proyectadas, metadatos JSON y visor MATLAB independiente de ROS.
 - Seguridad LiDAR: sectores de obstáculos transformados con el montaje real de
   180° entre `base_footprint` y `lidar_frame`.
 - Wi-Fi USB Edimax: `wlan1` escanea ITESO Segura; falta ingresar credenciales 802.1X.
@@ -35,6 +37,7 @@ El servicio original de HiWonder **no fue eliminado**. Se conserva como
 - `mac_nat/`: NAT con PF para compartir el Wi-Fi 802.1X de la Mac por Ethernet.
 - `jetson_setup/`: diagnóstico e instalación de Ollama/OpenClaw.
 - `jetson_setup/pap_robot/`: arranque ROS mínimo, YOLO y API segura del robot.
+- `matlab/`: visor y analizador de los paquetes SLAM 2 recibidos por Telegram.
 - `jetson_setup/pap_voice/`: reconocimiento y respuesta de voz sin Internet.
 - `jetson_setup/wifi/`: controlador reproducible del Edimax EW-7611ULB.
 - `jetson_setup/pap_telegram/`: bot restringido con comandos deterministas.
@@ -57,4 +60,5 @@ No se deben realizar pruebas de movimiento con el robot elevado, con batería
 baja o sin un área despejada y una persona junto al interruptor físico.
 
 Consulta [Instalación y operación](docs/INSTALACION.md) y
-[Estado técnico](docs/ESTADO.md) antes de trabajar en la Jetson.
+[Estado técnico](docs/ESTADO.md) antes de trabajar en la Jetson. Para analizar
+los resultados consulta [SLAM 2 y MATLAB](docs/SLAM2_MATLAB.md).

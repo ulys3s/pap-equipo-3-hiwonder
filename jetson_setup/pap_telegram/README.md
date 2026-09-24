@@ -28,6 +28,9 @@ Comandos de archivos:
   seguridad. La misión se detiene al llegar aproximadamente a 10 % de batería
   (10.23 V según la estimación lineal). Envía el mapa 2D, recorrido CSV, ZIP y
   PLY 3D; `/stop` lo cancela.
+- Durante `/explorar`, YOLO permanece activo y el puente registra cobertura de
+  la cámara RGB-D y objetos proyectados al marco `map`. Telegram entrega además
+  un mapa de calor y un ZIP SLAM 2 compatible con `matlab/pap_slam2_viewer.m`.
 
 La misión debe seguir supervisada. “Cobertura terminada” significa que el mapa
 ya no contiene fronteras alcanzables con los márgenes configurados; no garantiza
