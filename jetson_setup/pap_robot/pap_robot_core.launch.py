@@ -4,7 +4,7 @@
 import os
 
 from launch import LaunchDescription
-from launch.actions import ExecuteProcess, IncludeLaunchDescription
+from launch.actions import ExecuteProcess, IncludeLaunchDescription, TimerAction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 
 
@@ -29,4 +29,22 @@ def generate_launch_description():
         ),
         include(camera),
         include(lidar),
+        # The Hiwonder SLLIDAR node can finish initializing while leaving the
+        # scanner motor in standby.  Start it after the driver has had time to
+        # create /start_motor so a cold boot produces /scan without a manual
+        # terminal command.  timeout prevents a missing/disconnected LiDAR
+        # from leaving an extra process waiting forever.
+        TimerAction(
+            period=8.0,
+            actions=[
+                ExecuteProcess(
+                    cmd=[
+                        "/usr/bin/timeout", "30",
+                        "/opt/ros/humble/bin/ros2", "service", "call",
+                        "/start_motor", "std_srvs/srv/Empty", "{}",
+                    ],
+                    output="screen",
+                ),
+            ],
+        ),
     ])
