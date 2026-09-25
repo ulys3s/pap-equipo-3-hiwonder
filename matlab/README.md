@@ -11,6 +11,13 @@ addpath('/ruta/al/repositorio/matlab');
 r = pap_slam2_viewer('/ruta/mapa_YYYYMMDDTHHMMSSZ.zip');
 ```
 
+Si `pap_slam2_viewer.m` está dentro de la carpeta extraída del mapa, también
+se puede pulsar **Run** directamente en el editor o ejecutar:
+
+```matlab
+r = pap_slam2_viewer();
+```
+
 El visor exporta junto al ZIP un archivo
 `mapa_YYYYMMDDTHHMMSSZ_analisis_matlab.png`. Para evitar exportarlo:
 

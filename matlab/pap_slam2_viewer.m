@@ -1,8 +1,12 @@
 function result = pap_slam2_viewer(inputPath, varargin)
 %PAP_SLAM2_VIEWER Visualiza y analiza un paquete SLAM 2 del JetAuto PAP.
 %
+%   R = pap_slam2_viewer()
 %   R = pap_slam2_viewer("mapa_YYYYMMDDTHHMMSSZ.zip")
 %   R = pap_slam2_viewer("carpeta_extraida", "Export", true)
+%
+% Sin argumentos, busca el mapa en la misma carpeta de este archivo. Esto
+% permite extraer el ZIP y pulsar Run directamente en el editor de MATLAB.
 %
 % Abre el mapa de ocupacion, la trayectoria, la cobertura RGB-D, las
 % detecciones de objetos y la nube PLY 3D. No requiere ROS. La lectura PLY
@@ -15,13 +19,16 @@ function result = pap_slam2_viewer(inputPath, varargin)
 % Equipo 3 PAP - HiWonder JetAuto / Jetson Orin Nano
 
     arguments
-        inputPath {mustBeTextScalar}
+        inputPath {mustBeTextScalar} = ""
     end
     arguments (Repeating)
         varargin
     end
 
     options = parseOptions(varargin{:});
+    if strlength(string(inputPath)) == 0
+        inputPath = fileparts(mfilename("fullpath"));
+    end
     inputPath = char(inputPath);
     [folder, cleanupObject] = prepareInput(inputPath); %#ok<ASGLU>
 
