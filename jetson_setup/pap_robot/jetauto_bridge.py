@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """API local y segura para percepción y movimiento relativo del JetAuto."""
 
+import base64
 import json
 import math
 import os
@@ -1259,6 +1260,57 @@ class JetAutoBridge(Node):
             "unknown_cells": int(np.count_nonzero(values < 0)),
         }
 
+    def map_live(self):
+        """Occupancy grid as a small PNG plus the robot pose, for read-only viewers."""
+        with self.state_lock:
+            msg = self.map_msg
+            fresh = self._fresh(self.map_time, 10.0)
+        if msg is None or not fresh:
+            return {"ok": True, "map_ready": False}
+        values = np.asarray(msg.data, dtype=np.int16).reshape(msg.info.height, msg.info.width)
+        image = np.full(values.shape, 205, dtype=np.uint8)
+        image[(values >= 0) & (values < 25)] = 254
+        image[values >= 65] = 0
+        image = np.flipud(image)
+        ok, encoded = cv2.imencode(".png", image)
+        if not ok:
+            raise RuntimeError("No se pudo codificar el mapa")
+        origin = msg.info.origin
+        result = {
+            "ok": True,
+            "map_ready": True,
+            "width": int(msg.info.width),
+            "height": int(msg.info.height),
+            "resolution_m": float(msg.info.resolution),
+            "origin": {
+                "x_m": float(origin.position.x),
+                "y_m": float(origin.position.y),
+                "yaw_rad": float(yaw_from_quaternion(origin.orientation)),
+            },
+            "png_base64": base64.b64encode(encoded.tobytes()).decode("ascii"),
+            "robot": None,
+        }
+        try:
+            x, y, yaw = self._map_pose()
+            result["robot"] = {"x_m": round(x, 3), "y_m": round(y, 3), "yaw_rad": round(yaw, 3)}
+        except RuntimeError:
+            pass
+        return result
+
+    def camera_jpeg(self, max_width=640):
+        """Newest RGB frame as JPEG bytes, without starting YOLO."""
+        with self.state_lock:
+            if self.rgb is None or not self._fresh(self.rgb_time, 3.0):
+                raise RuntimeError("La cámara RGB no publicó una imagen reciente")
+            image = self.rgb.copy()
+        height, width = image.shape[:2]
+        if width > max_width:
+            image = cv2.resize(image, (max_width, int(height * max_width / width)), interpolation=cv2.INTER_AREA)
+        ok, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 75])
+        if not ok:
+            raise RuntimeError("No se pudo codificar la imagen de la cámara")
+        return encoded.tobytes()
+
     def _save_point_cloud(self, path):
         """Write the accumulated RGB-D room cloud as a standard binary PLY."""
         with self.state_lock:
@@ -1439,6 +1491,14 @@ class ApiHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _send_bytes(self, code, data, content_type):
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
     def _body(self):
         length = int(self.headers.get("Content-Length", "0"))
         return json.loads(self.rfile.read(length) or b"{}")
@@ -1460,6 +1520,16 @@ class ApiHandler(BaseHTTPRequestHandler):
                 self._send(503, {"ok": False, "error": str(exc)})
         elif self.path == "/map/status":
             self._send(200, BRIDGE.map_status())
+        elif self.path == "/map/live":
+            try:
+                self._send(200, BRIDGE.map_live())
+            except Exception as exc:
+                self._send(503, {"ok": False, "error": str(exc)})
+        elif self.path == "/camera.jpg":
+            try:
+                self._send_bytes(200, BRIDGE.camera_jpeg(), "image/jpeg")
+            except Exception as exc:
+                self._send(503, {"ok": False, "error": str(exc)})
         else:
             self._send(404, {"ok": False, "error": "Ruta inexistente"})
 

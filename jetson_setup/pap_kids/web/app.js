@@ -1,0 +1,377 @@
+"use strict";
+
+// App de sólo lectura: el servidor no expone ninguna ruta de movimiento.
+const POLL_STATUS_MS = 1000;
+const POLL_MAP_MS = 2000;
+const POLL_CAMERA_MS = 1000;
+const TRAIL_MAX = 400;
+const AREA_BAR_MAX_M2 = 60;
+
+const state = {
+  status: null,
+  map: null,
+  knownArea: null,
+  lastObjects: null,
+  trail: [],
+  stars: 0,
+};
+
+const $ = (id) => document.getElementById(id);
+
+function loadStars() {
+  try { state.stars = Number(localStorage.getItem("pap-kids-stars")) || 0; } catch (e) { state.stars = 0; }
+  $("stars").textContent = state.stars;
+}
+
+function addStars(n) {
+  state.stars += n;
+  $("stars").textContent = state.stars;
+  try { localStorage.setItem("pap-kids-stars", String(state.stars)); } catch (e) { /* sin almacenamiento */ }
+}
+
+let toastTimer = null;
+function toast(text) {
+  const el = $("toast");
+  el.textContent = text;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+async function api(path, options = {}) {
+  const response = await fetch(path, { cache: "no-store", ...options });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.ok === false) throw new Error(data.error || "Error " + response.status);
+  return data;
+}
+
+// --- Tabs -----------------------------------------------------------------
+document.querySelectorAll(".tab").forEach((tab) => {
+  tab.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t === tab));
+    document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === "tab-" + tab.dataset.tab));
+  });
+});
+
+// --- ALTO -------------------------------------------------------------------
+$("stop").addEventListener("click", async () => {
+  try {
+    await api("/api/stop", { method: "POST" });
+    toast("✋ ¡El robot se detuvo!");
+  } catch (e) {
+    toast("No pude hablar con el robot. Usa el interruptor físico.");
+  }
+});
+
+// --- Estado -----------------------------------------------------------------
+function batteryPercent(status) {
+  if (status.battery_raw == null) return null;
+  const empty = 10000, full = 12300;
+  return Math.max(0, Math.min(100, Math.round((status.battery_raw - empty) * 100 / (full - empty))));
+}
+
+async function pollStatus() {
+  try {
+    const status = await api("/api/status");
+    state.status = status;
+    const conn = $("connection");
+    conn.textContent = status.lidar_ready ? "Robot conectado" : "Robot conectado, LiDAR apagado";
+    conn.className = "connection ok";
+    const pct = batteryPercent(status);
+    $("battery").textContent = pct == null ? "--" : pct + " %";
+    const front = status.front_clearance_m;
+    $("front").textContent = front == null ? "-- cm" : Math.round(front * 100) + " cm";
+  } catch (e) {
+    state.status = null;
+    $("connection").textContent = "Sin conexión con el robot";
+    $("connection").className = "connection bad";
+  }
+}
+
+// --- Mapa -------------------------------------------------------------------
+const mapCanvas = $("map");
+const mapCtx = mapCanvas.getContext("2d");
+
+function cssColor(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function hexToRgb(hex) {
+  const h = hex.replace("#", "");
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+
+function decodeImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+async function pollMap() {
+  let map;
+  try {
+    map = await api("/api/map/live");
+  } catch (e) {
+    return;
+  }
+  if (!map.map_ready) {
+    $("map-empty").hidden = false;
+    return;
+  }
+  $("map-empty").hidden = true;
+  const img = await decodeImage("data:image/png;base64," + map.png_base64);
+  const off = document.createElement("canvas");
+  off.width = map.width;
+  off.height = map.height;
+  const offCtx = off.getContext("2d");
+  offCtx.drawImage(img, 0, 0);
+  const pixels = offCtx.getImageData(0, 0, map.width, map.height);
+  const free = hexToRgb(cssColor("--map-free"));
+  const wall = hexToRgb(cssColor("--map-wall"));
+  const unknown = hexToRgb(cssColor("--map-unknown"));
+  let known = 0;
+  let minX = map.width, minY = map.height, maxX = -1, maxY = -1;
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    const v = pixels.data[i];
+    const color = v > 230 ? free : v < 50 ? wall : unknown;
+    if (color !== unknown) {
+      known += 1;
+      const p = i / 4, x = p % map.width, y = Math.floor(p / map.width);
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    pixels.data[i] = color[0]; pixels.data[i + 1] = color[1]; pixels.data[i + 2] = color[2]; pixels.data[i + 3] = 255;
+  }
+  offCtx.putImageData(pixels, 0, 0);
+  state.map = map;
+  state.knownArea = known * map.resolution_m * map.resolution_m;
+  if (map.robot) {
+    const last = state.trail[state.trail.length - 1];
+    if (!last || Math.hypot(last.x - map.robot.x_m, last.y - map.robot.y_m) > 0.03) {
+      state.trail.push({ x: map.robot.x_m, y: map.robot.y_m });
+      if (state.trail.length > TRAIL_MAX) state.trail.shift();
+    }
+  }
+  drawMap(off, map, maxX < 0 ? null : { minX, minY, maxX, maxY });
+  $("known-area").textContent = state.knownArea.toFixed(1) + " m²";
+  $("known-bar").style.width = Math.min(100, state.knownArea * 100 / AREA_BAR_MAX_M2) + "%";
+}
+
+function drawMap(off, map, bounds) {
+  const margin = 15;
+  let x0 = 0, y0 = 0, side = Math.max(map.width, map.height);
+  if (bounds) {
+    const w = bounds.maxX - bounds.minX + 1 + 2 * margin;
+    const h = bounds.maxY - bounds.minY + 1 + 2 * margin;
+    side = Math.max(w, h, 40);
+    x0 = Math.round((bounds.minX + bounds.maxX) / 2 - side / 2);
+    y0 = Math.round((bounds.minY + bounds.maxY) / 2 - side / 2);
+  }
+  const W = mapCanvas.width;
+  const scale = W / side;
+  mapCtx.fillStyle = cssColor("--map-unknown");
+  mapCtx.fillRect(0, 0, W, W);
+  mapCtx.imageSmoothingEnabled = false;
+  mapCtx.drawImage(off, x0, y0, side, side, 0, 0, W, W);
+
+  // Mundo (m) -> píxel del canvas. La imagen ya viene volteada (fila 0 = y máxima).
+  const toCanvas = (x, y) => {
+    const gx = (x - map.origin.x_m) / map.resolution_m;
+    const gy = map.height - (y - map.origin.y_m) / map.resolution_m;
+    return [(gx - x0) * scale, (gy - y0) * scale];
+  };
+
+  if (state.trail.length > 1) {
+    mapCtx.strokeStyle = cssColor("--map-trail");
+    mapCtx.lineWidth = Math.max(2, scale * 0.6);
+    mapCtx.lineJoin = "round";
+    mapCtx.beginPath();
+    state.trail.forEach((p, i) => {
+      const [cx, cy] = toCanvas(p.x, p.y);
+      if (i === 0) mapCtx.moveTo(cx, cy); else mapCtx.lineTo(cx, cy);
+    });
+    mapCtx.stroke();
+  }
+
+  if (map.robot) {
+    const [cx, cy] = toCanvas(map.robot.x_m, map.robot.y_m);
+    const r = Math.max(10, 0.18 / map.resolution_m * scale);
+    mapCtx.save();
+    mapCtx.translate(cx, cy);
+    mapCtx.rotate(-map.robot.yaw_rad);
+    mapCtx.fillStyle = cssColor("--accent");
+    mapCtx.strokeStyle = "#ffffff";
+    mapCtx.lineWidth = 3;
+    mapCtx.beginPath();
+    mapCtx.moveTo(r * 1.3, 0);
+    mapCtx.lineTo(-r * 0.8, r * 0.85);
+    mapCtx.lineTo(-r * 0.4, 0);
+    mapCtx.lineTo(-r * 0.8, -r * 0.85);
+    mapCtx.closePath();
+    mapCtx.fill();
+    mapCtx.stroke();
+    mapCtx.restore();
+  }
+}
+
+// --- Cámara -----------------------------------------------------------------
+let cameraBusy = false;
+function pollCamera() {
+  if (cameraBusy || !$("tab-eyes").classList.contains("active")) return;
+  cameraBusy = true;
+  const img = $("camera");
+  const next = new Image();
+  next.onload = () => {
+    img.src = next.src;
+    $("camera-error").hidden = true;
+    cameraBusy = false;
+  };
+  next.onerror = () => {
+    $("camera-error").hidden = false;
+    cameraBusy = false;
+  };
+  next.src = "/api/camera.jpg?t=" + Date.now();
+}
+
+const OBJECT_EMOJI = {
+  persona: "🧍", person: "🧍", silla: "🪑", chair: "🪑", botella: "🍼", bottle: "🍼",
+  mochila: "🎒", backpack: "🎒", laptop: "💻", taza: "☕", cup: "☕", perro: "🐶", dog: "🐶",
+  gato: "🐱", cat: "🐱", libro: "📘", book: "📘", pelota: "⚽", "sports ball": "⚽", tv: "📺",
+};
+
+async function askRobot() {
+  const button = $("see");
+  button.disabled = true;
+  button.textContent = "🤔 Pensando…";
+  try {
+    const result = await api("/api/see");
+    state.lastObjects = result.objects || [];
+    renderObjects(state.lastObjects);
+    return state.lastObjects;
+  } catch (e) {
+    toast(e.message);
+    return null;
+  } finally {
+    button.disabled = false;
+    button.textContent = "🔍 Preguntar al robot";
+  }
+}
+
+function renderObjects(objects) {
+  const list = $("objects");
+  list.innerHTML = "";
+  if (!objects.length) {
+    const li = document.createElement("li");
+    li.textContent = "No veo nada conocido 🙈";
+    list.appendChild(li);
+    return;
+  }
+  objects.forEach((o) => {
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    name.textContent = (OBJECT_EMOJI[o.class] || "❓") + " " + o.class;
+    const dist = document.createElement("span");
+    dist.textContent = o.distance_m == null ? "" : o.distance_m.toFixed(1) + " m";
+    li.append(name, dist);
+    list.appendChild(li);
+  });
+}
+
+$("see").addEventListener("click", askRobot);
+
+// --- Retos ------------------------------------------------------------------
+function showResult(id, text, kind) {
+  const el = $(id);
+  el.textContent = text;
+  el.className = "result " + (kind || "");
+}
+
+function bindSlider(id, unit) {
+  const input = $(id);
+  const out = $(id + "-out");
+  const update = () => { out.textContent = input.value + " " + unit; };
+  input.addEventListener("input", update);
+  update();
+}
+bindSlider("guess-distance", "cm");
+bindSlider("guess-area", "m²");
+
+function scoreGuess(resultId, guess, truth, unit) {
+  const error = Math.abs(guess - truth) / Math.max(truth, 1e-6);
+  const shown = unit === "cm" ? Math.round(truth) : truth.toFixed(1);
+  if (error <= 0.15) {
+    addStars(3);
+    showResult(resultId, "¡Increíble! Eran " + shown + " " + unit + ". +3 ⭐", "win");
+  } else if (error <= 0.35) {
+    addStars(1);
+    showResult(resultId, "¡Cerca! Eran " + shown + " " + unit + ". +1 ⭐", "close");
+  } else {
+    showResult(resultId, "Eran " + shown + " " + unit + ". ¡Inténtalo otra vez!", "");
+  }
+}
+
+document.querySelector('[data-challenge="distance"]').addEventListener("click", () => {
+  const front = state.status && state.status.front_clearance_m;
+  if (front == null) return showResult("result-distance", "El LiDAR no está midiendo ahora.");
+  scoreGuess("result-distance", Number($("guess-distance").value), front * 100, "cm");
+});
+
+document.querySelector('[data-challenge="area"]').addEventListener("click", () => {
+  if (state.knownArea == null) return showResult("result-area", "Todavía no hay mapa.");
+  scoreGuess("result-area", Number($("guess-area").value), state.knownArea, "m²");
+});
+
+$("guess-objects").addEventListener("click", async (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  const guess = Number(button.dataset.value);
+  showResult("result-objects", "🤔 El robot está mirando…");
+  const objects = await askRobot();
+  if (objects == null) return showResult("result-objects", "El robot no pudo mirar ahora.");
+  const count = objects.length;
+  const right = guess === 3 ? count >= 3 : count === guess;
+  if (right) {
+    addStars(2);
+    showResult("result-objects", "¡Correcto! Vio " + count + ". +2 ⭐ (mira la pestaña Ojos)", "win");
+  } else {
+    showResult("result-objects", "Vio " + count + ". ¡Revisa la pestaña Ojos!", "");
+  }
+});
+
+$("guess-heading").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  const robot = state.map && state.map.robot;
+  if (!robot) return showResult("result-heading", "No sé dónde está el robot todavía.");
+  const yaw = ((robot.yaw_rad * 180 / Math.PI) % 360 + 360) % 360;
+  const nearest = [0, 90, 180, 270].reduce((best, a) => {
+    const d = Math.min(Math.abs(yaw - a), 360 - Math.abs(yaw - a));
+    return d < best.d ? { a, d } : best;
+  }, { a: 0, d: 999 }).a;
+  if (Number(button.dataset.value) === nearest) {
+    addStars(2);
+    showResult("result-heading", "¡Sí! Mira a " + Math.round(yaw) + "°. +2 ⭐", "win");
+  } else {
+    showResult("result-heading", "Casi: mira a " + Math.round(yaw) + "°. ¡Observa la flecha!", "");
+  }
+});
+
+// --- Arranque ---------------------------------------------------------------
+async function init() {
+  loadStars();
+  try {
+    const config = await api("/config.json");
+    $("demo-badge").hidden = !config.demo;
+  } catch (e) { /* servidor antiguo */ }
+  pollStatus();
+  pollMap();
+  setInterval(pollStatus, POLL_STATUS_MS);
+  setInterval(pollMap, POLL_MAP_MS);
+  setInterval(pollCamera, POLL_CAMERA_MS);
+  document.querySelector('[data-tab="eyes"]').addEventListener("click", pollCamera);
+}
+
+init();

@@ -1,0 +1,56 @@
+# PAP Kids: Robot Explorador
+
+App web STEAM para que niñas y niños vean en vivo lo que el JetAuto descubre
+y aprendan cómo funciona, sin poder moverlo.
+
+## Qué incluye
+
+- **Mapa**: mapa SLAM en vivo con la flecha del robot, su recorrido y los
+  metros cuadrados descubiertos.
+- **Ojos**: cámara RGB en vivo y botón “¿Qué ves, robot?” que consulta YOLO
+  (limitado a una consulta cada 8 s).
+- **Retos**: adivinar la distancia del LiDAR, contar objetos, orientación del
+  robot y área del mapa. Las estrellas se guardan en el navegador.
+- **Aprende**: tarjetas sobre LiDAR, SLAM, cámara de profundidad, IA, ruedas
+  mecanum y seguridad.
+- **ALTO**: botón siempre visible que llama a `/stop` de la API PAP.
+
+## Arquitectura
+
+```
+Tableta / laptop ──HTTP :8080──► pap_kids_server.py ──127.0.0.1:8765──► jetauto_bridge.py ──ROS 2
+                                  (lista blanca)                          (/map, /scan, cámara, YOLO)
+```
+
+- Sin dependencias: Python estándar en el servidor y HTML/JS sin compilar.
+- El servidor reenvía únicamente `GET /status`, `GET /map/live`,
+  `GET /camera.jpg`, `GET /see` y `POST /stop`. No existe ruta para armar,
+  mover, girar ni explorar; las pruebas lo verifican.
+- `jetauto_bridge.py` añade `GET /map/live` (cuadrícula PNG + pose en `map`)
+  y `GET /camera.jpg` (último cuadro RGB sin activar YOLO). Ambas son de solo
+  lectura.
+
+## Probar sin robot
+
+```zsh
+python3 jetson_setup/pap_kids/pap_kids_server.py --demo --port 8080
+open http://localhost:8080
+python3 jetson_setup/pap_kids/test_pap_kids_server.py
+```
+
+## Instalar en la Jetson
+
+```bash
+sudo ./jetson_setup/pap_robot/install-pap-robot.sh   # bridge con /map/live y /camera.jpg
+sudo ./jetson_setup/pap_kids/install-pap-kids.sh
+```
+
+Abre `http://<ip-de-la-jetson>:8080` desde un dispositivo en la misma red
+(por Ethernet de la Mac: `http://10.42.0.2:8080`).
+
+## Siguiente fase propuesta: explorar con un adulto
+
+Movimiento sólo si un adulto lo autoriza en el robot (`jetautoctl arm`) y
+además desbloquea la app con un PIN local; pasos de 10–20 cm reutilizando los
+límites de `/move` y `/turn`, con caducidad corta. No se implementa en este
+MVP.

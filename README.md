@@ -38,6 +38,7 @@ El servicio original de HiWonder **no fue eliminado**. Se conserva como
 - `jetson_setup/`: diagnóstico e instalación de Ollama/OpenClaw.
 - `jetson_setup/pap_robot/`: arranque ROS mínimo, YOLO y API segura del robot.
 - `matlab/`: visor y analizador de los paquetes SLAM 2 recibidos por Telegram.
+- `jetson_setup/pap_kids/`: app web STEAM de solo lectura con mapa SLAM en vivo.
 - `jetson_setup/pap_voice/`: reconocimiento y respuesta de voz sin Internet.
 - `jetson_setup/wifi/`: controlador reproducible del Edimax EW-7611ULB.
 - `jetson_setup/pap_telegram/`: bot restringido con comandos deterministas.
@@ -48,8 +49,8 @@ El servicio original de HiWonder **no fue eliminado**. Se conserva como
 
 La API escucha exclusivamente en `127.0.0.1:8765`. Observar y detener siempre
 está permitido; avanzar o girar exige armar manualmente el robot desde una
-terminal interactiva, salvo el modo automático expresamente configurado al
-arranque para este prototipo. Cada avance manual está limitado a 2 m. La misión
+terminal interactiva; el armado automático al arranque está apagado
+(`PAP_AUTO_ARM_ON_BOOT=0`). Cada avance manual está limitado a 2 m. La misión
 de fronteras usa segmentos de 10 cm a 8 cm/s, maniobra antes de 42 cm al frente
 o 27 cm a los lados, reintenta rodear un obstáculo antes de descartar esa
 frontera y conserva paros duros a 30/20 cm. Antes de declarar cobertura completa

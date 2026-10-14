@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Robot Explorador</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">🤖</span>
+      <div>
+        <h1>Robot Explorador</h1>
+        <p id="connection" class="connection">Conectando…</p>
+      </div>
+    </div>
+    <div class="vitals">
+      <div class="pill" title="Batería"><span aria-hidden="true">🔋</span> <span id="battery">--</span></div>
+      <div class="pill" title="Estrellas ganadas"><span aria-hidden="true">⭐</span> <span id="stars">0</span></div>
+      <span id="demo-badge" class="demo" hidden>Modo demo</span>
+    </div>
+    <button id="stop" class="stop" type="button">✋ ALTO</button>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" class="tab active" data-tab="map">🗺️ Mapa</button>
+    <button role="tab" class="tab" data-tab="eyes">👀 Ojos</button>
+    <button role="tab" class="tab" data-tab="challenges">🎯 Retos</button>
+    <button role="tab" class="tab" data-tab="learn">📚 Aprende</button>
+  </nav>
+
+  <main>
+    <section id="tab-map" class="panel active">
+      <div class="map-layout">
+        <div class="card map-card">
+          <canvas id="map" width="600" height="600" aria-label="Mapa del robot"></canvas>
+          <p id="map-empty" class="empty" hidden>El robot todavía no ha dibujado un mapa. Pide a un adulto que inicie SLAM.</p>
+        </div>
+        <div class="side">
+          <div class="card stat">
+            <h2>Mapa descubierto</h2>
+            <div class="big" id="known-area">-- m²</div>
+            <div class="bar"><div id="known-bar"></div></div>
+          </div>
+          <div class="card stat">
+            <h2>Distancia al frente</h2>
+            <div class="big" id="front">-- cm</div>
+            <p class="hint">Medida con el LiDAR, un láser que gira.</p>
+          </div>
+          <div class="card legend">
+            <h2>¿Qué significan los colores?</h2>
+            <ul>
+              <li><span class="swatch free"></span> Espacio libre</li>
+              <li><span class="swatch wall"></span> Pared u obstáculo</li>
+              <li><span class="swatch unknown"></span> Aún no explorado</li>
+              <li><span class="swatch trail"></span> Camino del robot</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-eyes" class="panel">
+      <div class="eyes-layout">
+        <div class="card">
+          <img id="camera" alt="Lo que ve la cámara del robot">
+          <p id="camera-error" class="empty" hidden>La cámara está descansando.</p>
+        </div>
+        <div class="card">
+          <h2>¿Qué ves, robot?</h2>
+          <p class="hint">La inteligencia artificial (YOLO) busca objetos en la imagen.</p>
+          <button id="see" class="primary" type="button">🔍 Preguntar al robot</button>
+          <ul id="objects" class="objects"></ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-challenges" class="panel">
+      <div class="grid">
+        <article class="card challenge">
+          <h2>📏 Adivina la distancia</h2>
+          <p>¿Qué tan lejos está lo que el robot tiene enfrente?</p>
+          <label class="slider"><input id="guess-distance" type="range" min="10" max="300" value="100"> <output id="guess-distance-out">100 cm</output></label>
+          <button class="primary" data-challenge="distance" type="button">¡Comprobar!</button>
+          <p class="result" id="result-distance"></p>
+        </article>
+        <article class="card challenge">
+          <h2>🕵️ Detective de objetos</h2>
+          <p>¿Cuántos objetos crees que ve el robot ahora mismo?</p>
+          <div class="choices" id="guess-objects">
+            <button type="button" data-value="0">0</button><button type="button" data-value="1">1</button>
+            <button type="button" data-value="2">2</button><button type="button" data-value="3">3+</button>
+          </div>
+          <p class="result" id="result-objects"></p>
+        </article>
+        <article class="card challenge">
+          <h2>🧭 ¿Hacia dónde mira?</h2>
+          <p>Observa la flecha del mapa. ¿Hacia dónde apunta el robot?</p>
+          <div class="choices" id="guess-heading">
+            <button type="button" data-value="90">⬆️</button><button type="button" data-value="0">➡️</button>
+            <button type="button" data-value="270">⬇️</button><button type="button" data-value="180">⬅️</button>
+          </div>
+          <p class="result" id="result-heading"></p>
+        </article>
+        <article class="card challenge">
+          <h2>🏠 Tamaño del cuarto</h2>
+          <p>¿Cuántos metros cuadrados ha descubierto el robot?</p>
+          <label class="slider"><input id="guess-area" type="range" min="1" max="60" value="10"> <output id="guess-area-out">10 m²</output></label>
+          <button class="primary" data-challenge="area" type="button">¡Comprobar!</button>
+          <p class="result" id="result-area"></p>
+        </article>
+        <article class="card challenge locked">
+          <h2>🚗 Explorar con un adulto</h2>
+          <p>Pronto: un adulto podrá autorizar que el robot avance pasos cortos mientras tú lo guías.</p>
+          <button type="button" disabled>🔒 Necesita a un adulto</button>
+        </article>
+      </div>
+    </section>
+
+    <section id="tab-learn" class="panel">
+      <div class="grid">
+        <article class="card learn">
+          <h2>🔦 LiDAR</h2>
+          <p>Un láser gira muy rápido y mide cuánto tarda la luz en rebotar. Así el robot sabe a qué distancia están las paredes, ¡unas 12 veces por segundo!</p>
+        </article>
+        <article class="card learn">
+          <h2>🗺️ SLAM</h2>
+          <p>Significa “localización y mapeo simultáneos”. El robot dibuja el mapa y, al mismo tiempo, averigua dónde está dentro de él. Es como explorar una casa a oscuras con una linterna.</p>
+        </article>
+        <article class="card learn">
+          <h2>📷 Cámara de profundidad</h2>
+          <p>Además de colores, esta cámara mide la distancia de cada punto. Con eso el robot calcula qué tan lejos está cada objeto que reconoce.</p>
+        </article>
+        <article class="card learn">
+          <h2>🧠 Inteligencia artificial</h2>
+          <p>YOLO es una red neuronal que aprendió a reconocer personas, sillas, botellas y muchos objetos más viendo miles de fotos.</p>
+        </article>
+        <article class="card learn">
+          <h2>🛞 Ruedas mecanum</h2>
+          <p>Sus ruedas tienen rodillos inclinados. Combinando su giro, el robot puede moverse hacia los lados sin dar vuelta.</p>
+        </article>
+        <article class="card learn">
+          <h2>🛡️ Seguridad primero</h2>
+          <p>El robot se detiene solo si algo está a menos de 30 cm al frente, y el botón ALTO lo frena siempre. Moverse requiere permiso de un adulto.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
