@@ -15,6 +15,7 @@ install -m 0644 "$script_dir"/web/* /opt/pap-kids/web/
 install -m 0644 "$script_dir/pap-kids.service" /etc/systemd/system/
 
 systemctl daemon-reload
-systemctl enable --now pap-kids.service
+systemctl enable pap-kids.service
+systemctl restart pap-kids.service
 
 echo "App PAP Kids en http://$(hostname -I | awk '{print $1}'):8080"
