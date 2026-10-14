@@ -4,6 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Robot Explorador</title>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Robot Explorador">
+  <meta name="theme-color" content="#5b4bdb">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg">
+  <link rel="apple-touch-icon" href="icon.svg">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -19,9 +25,22 @@
       <div class="pill" title="Batería"><span aria-hidden="true">🔋</span> <span id="battery">--</span></div>
       <div class="pill" title="Estrellas ganadas"><span aria-hidden="true">⭐</span> <span id="stars">0</span></div>
       <span id="demo-badge" class="demo" hidden>Modo demo</span>
+      <button id="connect-open" class="pill pill-button" type="button" title="Conexión con el robot">📡 <span id="robot-address">…</span></button>
     </div>
     <button id="stop" class="stop" type="button">✋ ALTO</button>
   </header>
+
+  <section id="connect-panel" class="card connect" hidden>
+    <form id="connect-form">
+      <label for="connect-host">Dirección del robot</label>
+      <div class="connect-row">
+        <input id="connect-host" type="text" inputmode="url" autocomplete="off" placeholder="10.42.0.2">
+        <button class="primary" type="submit">Conectar</button>
+      </div>
+      <p class="hint">Se conecta solo por Ethernet (10.42.0.2) o Tailscale. Escribe otra IP si el robot está en otra red.</p>
+      <p class="hint" id="connect-result" role="status"></p>
+    </form>
+  </section>
 
   <nav class="tabs" role="tablist">
     <button role="tab" class="tab active" data-tab="map">🗺️ Recorrido</button>
@@ -163,6 +182,7 @@
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="connect.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

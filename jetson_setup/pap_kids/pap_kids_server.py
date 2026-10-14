@@ -21,6 +21,8 @@ import zlib
 import base64
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+mimetypes.add_type("image/svg+xml", ".svg")
 WEB_DIRECTORY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 BRIDGE_URL = os.environ.get("PAP_BRIDGE_URL", "http://127.0.0.1:8765")
 SEE_MIN_INTERVAL_S = 8.0
@@ -185,8 +187,23 @@ class KidsHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self._cors_headers()
         self.end_headers()
         self.wfile.write(data)
+
+    def _cors_headers(self):
+        # La app empaquetada (archivo local en Mac/iPad) consulta al robot desde
+        # otro origen. Sólo hay lecturas y paro, así que se permite cualquier origen.
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self._cors_headers()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def _static(self, path):
         if path in ("", "/"):
@@ -248,7 +265,7 @@ class KidsHandler(BaseHTTPRequestHandler):
         if method != "GET":
             return self._send(405, {"ok": False, "error": "Método no permitido"})
         if path == "/config.json":
-            return self._send(200, {"demo": self.demo is not None})
+            return self._send(200, {"ok": True, "demo": self.demo is not None, "service": "pap-kids"})
         self._static(path)
 
     def do_GET(self):

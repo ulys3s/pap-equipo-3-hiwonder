@@ -26,10 +26,13 @@ jobs:
             jetson_setup/pap_robot/jetautoctl \
             jetson_setup/pap_robot/pap_robot_core.launch.py \
             jetson_setup/pap_kids/pap_kids_server.py \
+            jetson_setup/pap_kids/build_standalone.py \
             jetson_setup/pap_slam_offline/pap_explorar_slam.py
 
       - name: Probar app PAP Kids sin robot
-        run: python jetson_setup/pap_kids/test_pap_kids_server.py
+        run: |
+          python jetson_setup/pap_kids/test_pap_kids_server.py
+          python jetson_setup/pap_kids/build_standalone.py
 
       - name: Validar Bash
         run: |

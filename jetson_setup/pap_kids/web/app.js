@@ -40,11 +40,8 @@ function toast(text) {
   toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
 }
 
-async function api(path, options = {}) {
-  const response = await fetch(path, { cache: "no-store", ...options });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || data.ok === false) throw new Error(data.error || "Error " + response.status);
-  return data;
+function api(path, options = {}) {
+  return robotFetchJson(path, options);
 }
 
 // --- Tabs -----------------------------------------------------------------
@@ -77,7 +74,8 @@ async function pollStatus() {
     const status = await api("/api/status");
     state.status = status;
     const conn = $("connection");
-    conn.textContent = status.lidar_ready ? "Robot conectado" : "Robot conectado, LiDAR apagado";
+    conn.textContent = status.demo ? "Robot simulado (demo)"
+      : status.lidar_ready ? "Robot conectado" : "Robot conectado, LiDAR apagado";
     conn.className = "connection ok";
     const pct = batteryPercent(status);
     $("battery").textContent = pct == null ? "--" : pct + " %";
@@ -316,7 +314,7 @@ function pollCamera() {
     $("camera-error").hidden = false;
     cameraBusy = false;
   };
-  next.src = "/api/camera.jpg?t=" + Date.now();
+  next.src = robotCameraUrl();
 }
 
 const OBJECT_EMOJI = {
@@ -442,13 +440,38 @@ $("guess-heading").addEventListener("click", (event) => {
   }
 });
 
+// --- Conexión ---------------------------------------------------------------
+function renderConnection(link) {
+  const demo = link.mode !== "robot";
+  $("demo-badge").hidden = !demo;
+  $("demo-badge").textContent = link.mode === "connecting" ? "Buscando robot…" : "Modo demo";
+  $("robot-address").textContent = link.mode === "robot" ? (link.base || location.host) : "sin robot";
+}
+
+function setupConnectionPanel() {
+  const panel = $("connect-panel");
+  $("connect-open").addEventListener("click", () => {
+    panel.hidden = !panel.hidden;
+    $("connect-host").value = savedHost();
+  });
+  $("connect-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const host = normalizeHost($("connect-host").value);
+    saveHost(host);
+    $("connect-result").textContent = "Buscando…";
+    await discoverRobot();
+    $("connect-result").textContent = robotLink.mode === "robot"
+      ? "¡Conectado a " + (robotLink.base || location.host) + "!"
+      : "No encontré al robot. Sigo en modo demo y vuelvo a intentar cada 15 s.";
+  });
+}
+
 // --- Arranque ---------------------------------------------------------------
 async function init() {
   loadStars();
-  try {
-    const config = await api("/config.json");
-    $("demo-badge").hidden = !config.demo;
-  } catch (e) { /* servidor antiguo */ }
+  robotLink.listeners.push(renderConnection);
+  startAutoConnect();
+  setupConnectionPanel();
   pollStatus();
   pollMap();
   pollExplore();

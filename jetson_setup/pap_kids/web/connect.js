@@ -1,0 +1,199 @@
+"use strict";
+
+// Conexión automática al robot. Servida desde la Jetson usa el mismo origen; como
+// archivo suelto (Mac, iPhone, iPad) prueba direcciones conocidas y, si ninguna
+// responde, usa un robot simulado en el navegador hasta encontrar al real.
+const ROBOT_CANDIDATES = [
+  "http://10.42.0.2:8080",        // Ethernet con NAT de la Mac
+  "http://100.114.207.127:8080",  // Tailscale
+  "http://jetauto-pap:8080",      // Tailscale MagicDNS
+];
+const PROBE_TIMEOUT_MS = 1800;
+const RECONNECT_MS = 15000;
+
+const robotLink = { base: "", mode: "connecting", demo: null, listeners: [] };
+
+function savedHost() {
+  try { return localStorage.getItem("pap-kids-host") || ""; } catch (e) { return ""; }
+}
+
+function saveHost(value) {
+  try { localStorage.setItem("pap-kids-host", value); } catch (e) { /* sin almacenamiento */ }
+}
+
+function normalizeHost(value) {
+  let v = String(value || "").trim();
+  if (!v) return "";
+  if (!/^https?:\/\//.test(v)) v = "http://" + v;
+  if (!/:\d+$/.test(v.replace(/\/+$/, ""))) v = v.replace(/\/+$/, "") + ":8080";
+  return v.replace(/\/+$/, "");
+}
+
+async function probe(base) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+  try {
+    const response = await fetch(base + "/config.json", { cache: "no-store", signal: controller.signal });
+    if (!response.ok) return null;
+    const config = await response.json();
+    return config;
+  } catch (e) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function setMode(mode, base) {
+  robotLink.mode = mode;
+  robotLink.base = base || "";
+  robotLink.listeners.forEach((fn) => fn(robotLink));
+}
+
+async function discoverRobot() {
+  const sameOrigin = location.protocol.startsWith("http") && !location.hostname.endsWith("claude.ai")
+    && !location.hostname.endsWith("claudeusercontent.com");
+  if (sameOrigin) {
+    const config = await probe("");
+    if (config) return setMode(config.demo ? "server-demo" : "robot", "");
+  }
+  const candidates = [normalizeHost(savedHost()), ...ROBOT_CANDIDATES].filter(Boolean);
+  const results = await Promise.all(candidates.map(async (base) => ({ base, config: await probe(base) })));
+  const found = results.find((r) => r.config && !r.config.demo) || results.find((r) => r.config);
+  if (found) return setMode(found.config.demo ? "server-demo" : "robot", found.base);
+  if (!robotLink.demo) robotLink.demo = new BrowserDemoRobot();
+  setMode("browser-demo", "");
+}
+
+function startAutoConnect() {
+  discoverRobot();
+  setInterval(() => { if (robotLink.mode === "browser-demo") discoverRobot(); }, RECONNECT_MS);
+}
+
+async function robotFetchJson(path, options = {}) {
+  if (robotLink.mode === "browser-demo") return robotLink.demo.handle(path, options);
+  const response = await fetch(robotLink.base + path, { cache: "no-store", ...options });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.ok === false) throw new Error(data.error || "Error " + response.status);
+  return data;
+}
+
+function robotCameraUrl() {
+  if (robotLink.mode === "browser-demo") return robotLink.demo.cameraUrl();
+  return robotLink.base + "/api/camera.jpg?t=" + Date.now();
+}
+
+// --- Robot simulado en el navegador -------------------------------------------
+class BrowserDemoRobot {
+  constructor() {
+    this.start = performance.now();
+    this.size = 120;
+    this.resolution = 0.05;
+    const n = this.size;
+    this.truth = new Uint8Array(n * n).fill(254);
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) {
+        const wall = [10, 11, n - 12, n - 11];
+        if (wall.includes(i) || wall.includes(j)) this.truth[i * n + j] = 0;
+        if (i >= 30 && i < 50 && j >= 70 && j < 90) this.truth[i * n + j] = 0;
+        if (i >= 75 && i < 95 && j >= 25 && j < 33) this.truth[i * n + j] = 0;
+      }
+    }
+    this.known = new Uint8Array(n * n);
+    this.trace = [];
+    this.canvas = document.createElement("canvas");
+    this.canvas.width = n;
+    this.canvas.height = n;
+  }
+
+  elapsed() { return (performance.now() - this.start) / 1000; }
+
+  pose() {
+    const angle = this.elapsed() * 0.12;
+    return [3 + 1.6 * Math.cos(angle), 3 + 1.6 * Math.sin(angle), angle + Math.PI / 2];
+  }
+
+  status() {
+    const t = this.elapsed();
+    const [x, y, yaw] = this.pose();
+    return {
+      ok: true, demo: true, armed: false, lidar_ready: true, camera_ready: true, map_ready: true,
+      battery_raw: Math.round(11800 - (t % 600)),
+      front_clearance_m: +(0.6 + 0.5 * Math.abs(Math.sin(t / 5))).toFixed(2),
+      pose: { x_m: x, y_m: y, yaw_deg: (yaw * 180 / Math.PI) % 360 },
+    };
+  }
+
+  mapLive() {
+    const n = this.size;
+    const [x, y, yaw] = this.pose();
+    const ci = Math.floor(y / this.resolution), cj = Math.floor(x / this.resolution), r = 34;
+    for (let i = Math.max(0, ci - r); i < Math.min(n, ci + r); i++) {
+      for (let j = Math.max(0, cj - r); j < Math.min(n, cj + r); j++) {
+        if ((i - ci) ** 2 + (j - cj) ** 2 <= r * r) this.known[i * n + j] = 1;
+      }
+    }
+    const ctx = this.canvas.getContext("2d");
+    const img = ctx.createImageData(n, n);
+    for (let row = 0; row < n; row++) {
+      const i = n - 1 - row; // fila 0 = y máxima, igual que el robot
+      for (let j = 0; j < n; j++) {
+        const v = this.known[i * n + j] ? this.truth[i * n + j] : 205;
+        const k = (row * n + j) * 4;
+        img.data[k] = img.data[k + 1] = img.data[k + 2] = v;
+        img.data[k + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return {
+      ok: true, demo: true, map_ready: true, width: n, height: n, resolution_m: this.resolution,
+      origin: { x_m: 0, y_m: 0, yaw_rad: 0 },
+      png_base64: this.canvas.toDataURL("image/png").split(",")[1],
+      robot: { x_m: x, y_m: y, yaw_rad: yaw },
+    };
+  }
+
+  exploreStatus() {
+    const cycle = this.elapsed() % 150;
+    const active = cycle < 120;
+    const [x, y] = this.pose();
+    const last = this.trace[this.trace.length - 1];
+    if (!last || Math.hypot(last[0] - x, last[1] - y) > 0.05) this.trace.push([x, y]);
+    if (cycle < 2) this.trace = this.trace.slice(-1);
+    let travelled = 0;
+    for (let i = 1; i < this.trace.length; i++) {
+      travelled += Math.hypot(this.trace[i][0] - this.trace[i - 1][0], this.trace[i][1] - this.trace[i - 1][1]);
+    }
+    return {
+      ok: true, demo: true, active, elapsed_s: active ? cycle : null, travelled_m: travelled,
+      trace: this.trace.slice(-800),
+      last_result: active ? null : {
+        duration_s: 120, travelled_m: travelled, coverage_complete: true, interrupted: false, known_percent: 64,
+      },
+    };
+  }
+
+  see() {
+    const pool = [["persona", 1.4], ["silla", 0.9], ["botella", 0.6], ["mochila", 1.1], ["laptop", 0.8], ["taza", 0.5]];
+    const count = 1 + Math.floor(Math.random() * 3);
+    const objects = pool.sort(() => Math.random() - 0.5).slice(0, count)
+      .map(([name, d]) => ({ class: name, score: 0.8, distance_m: +(d + Math.random() * 0.4 - 0.2).toFixed(2) }));
+    return { ok: true, demo: true, objects, count: objects.length };
+  }
+
+  cameraUrl() {
+    const el = document.getElementById("demo-camera-data");
+    return el ? el.textContent.trim() : "demo-camera.svg";
+  }
+
+  async handle(path) {
+    const route = path.split("?")[0];
+    if (route === "/api/status") return this.status();
+    if (route === "/api/map/live") return this.mapLive();
+    if (route === "/api/explore/status") return this.exploreStatus();
+    if (route === "/api/see") { await new Promise((r) => setTimeout(r, 700)); return this.see(); }
+    if (route === "/api/stop") return { ok: true, demo: true, stopped: true };
+    if (route === "/config.json") return { demo: true };
+    throw new Error("Ruta inexistente");
+  }
+}

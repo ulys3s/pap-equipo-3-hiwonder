@@ -54,3 +54,19 @@ Movimiento sólo si un adulto lo autoriza en el robot (`jetautoctl arm`) y
 además desbloquea la app con un PIN local; pasos de 10–20 cm reutilizando los
 límites de `/move` y `/turn`, con caducidad corta. No se implementa en este
 MVP.
+
+## App empaquetada (Mac, iPhone, iPad)
+
+```zsh
+python3 jetson_setup/pap_kids/build_standalone.py
+open jetson_setup/pap_kids/dist/robot-explorador.html
+```
+
+Un solo HTML sin dependencias. Al abrirse busca al robot en `10.42.0.2`,
+Tailscale (`100.114.207.127`, `jetauto-pap`) o la IP guardada con el botón 📡;
+si no responde usa un robot simulado y reintenta cada 15 s.
+
+En iPhone/iPad con el robot real, abre en Safari `http://<ip-del-robot>:8080`
+(por Tailscale: `http://100.114.207.127:8080`) y usa *Compartir → Agregar a
+inicio*: queda como app con su ícono. Una página HTTPS no puede consultar al
+robot por HTTP, así que la versión publicada en la web sólo muestra el demo.
