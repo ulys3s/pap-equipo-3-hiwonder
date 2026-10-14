@@ -32,6 +32,7 @@ PROXY_ROUTES = {
     "/api/map/live": ("GET", "/map/live", 5.0),
     "/api/camera.jpg": ("GET", "/camera.jpg", 4.0),
     "/api/see": ("GET", "/see", 12.0),
+    "/api/explore/status": ("GET", "/explore/status", 3.0),
     "/api/stop": ("POST", "/stop", 3.0),
 }
 
@@ -84,6 +85,7 @@ class DemoRobot:
             for j in range(25, 33):
                 self.truth[i][j] = 0  # un librero
         self.known = [[False] * n for _ in range(n)]
+        self.trace = []
 
     def pose(self):
         t = time.monotonic() - self.start
@@ -132,6 +134,29 @@ class DemoRobot:
             "origin": {"x_m": 0.0, "y_m": 0.0, "yaw_rad": 0.0},
             "png_base64": base64.b64encode(png_gray(n, n, rows)).decode("ascii"),
             "robot": {"x_m": round(x, 3), "y_m": round(y, 3), "yaw_rad": round(yaw, 3)},
+        }
+
+    def explore_status(self):
+        cycle = (time.monotonic() - self.start) % 150
+        active = cycle < 120
+        x, y, _ = self.pose()
+        if not self.trace or math.hypot(self.trace[-1][0] - x, self.trace[-1][1] - y) > 0.05:
+            self.trace.append([round(x, 3), round(y, 3)])
+        if cycle < 2:
+            self.trace = self.trace[-1:]
+        travelled = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(self.trace, self.trace[1:]))
+        return {
+            "ok": True,
+            "demo": True,
+            "active": active,
+            "elapsed_s": round(cycle, 1) if active else None,
+            "travelled_m": round(travelled, 2),
+            "trace": self.trace[-800:],
+            "last_result": None if active else {
+                "duration_s": 120.0, "travelled_m": round(travelled, 2), "coverage_complete": True,
+                "interrupted": False, "finish_reason": "sin fronteras desconocidas alcanzables; cobertura terminada",
+                "known_percent": 64.0,
+            },
         }
 
     def see(self):
@@ -185,6 +210,8 @@ class KidsHandler(BaseHTTPRequestHandler):
             return self._send(200, robot.map_live())
         if path == "/api/see":
             return self._send(200, robot.see())
+        if path == "/api/explore/status":
+            return self._send(200, robot.explore_status())
         if path == "/api/stop":
             return self._send(200, {"ok": True, "demo": True, "stopped": True})
         if path == "/api/camera.jpg":

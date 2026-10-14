@@ -25,7 +25,8 @@ jobs:
             jetson_setup/pap_robot/jetauto_bridge.py \
             jetson_setup/pap_robot/jetautoctl \
             jetson_setup/pap_robot/pap_robot_core.launch.py \
-            jetson_setup/pap_kids/pap_kids_server.py
+            jetson_setup/pap_kids/pap_kids_server.py \
+            jetson_setup/pap_slam_offline/pap_explorar_slam.py
 
       - name: Probar app PAP Kids sin robot
         run: python jetson_setup/pap_kids/test_pap_kids_server.py
@@ -35,6 +36,7 @@ jobs:
           bash -n jetson_setup/*.sh
           bash -n jetson_setup/pap_robot/*.sh
           bash -n jetson_setup/pap_kids/*.sh
+          bash -n jetson_setup/pap_slam_offline/*.sh
 
       - name: Verificar ausencia de credenciales conocidas
         run: |

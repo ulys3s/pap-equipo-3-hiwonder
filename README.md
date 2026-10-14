@@ -38,6 +38,7 @@ El servicio original de HiWonder **no fue eliminado**. Se conserva como
 - `jetson_setup/`: diagnóstico e instalación de Ollama/OpenClaw.
 - `jetson_setup/pap_robot/`: arranque ROS mínimo, YOLO y API segura del robot.
 - `matlab/`: visor y analizador de los paquetes SLAM 2 recibidos por Telegram.
+- `jetson_setup/pap_slam_offline/`: ícono de escritorio para SLAM sin Internet.
 - `jetson_setup/pap_kids/`: app web STEAM de solo lectura con mapa SLAM en vivo.
 - `jetson_setup/pap_voice/`: reconocimiento y respuesta de voz sin Internet.
 - `jetson_setup/wifi/`: controlador reproducible del Edimax EW-7611ULB.

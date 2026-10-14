@@ -13,6 +13,8 @@ const state = {
   knownArea: null,
   lastObjects: null,
   trail: [],
+  missionTrace: null,
+  missionActive: null,
   stars: 0,
 };
 
@@ -184,16 +186,42 @@ function drawMap(off, map, bounds) {
     return [(gx - x0) * scale, (gy - y0) * scale];
   };
 
-  if (state.trail.length > 1) {
+  // Cuadrícula de 1 m para que los niños estimen distancias.
+  const cellsPerMeter = 1 / map.resolution_m;
+  mapCtx.strokeStyle = cssColor("--accent");
+  mapCtx.globalAlpha = 0.18;
+  mapCtx.lineWidth = 1;
+  const startGx = Math.ceil(x0 / cellsPerMeter) * cellsPerMeter;
+  for (let g = startGx; g < x0 + side; g += cellsPerMeter) {
+    const c = (g - x0) * scale;
+    mapCtx.beginPath(); mapCtx.moveTo(c, 0); mapCtx.lineTo(c, W); mapCtx.stroke();
+  }
+  const startGy = Math.ceil(y0 / cellsPerMeter) * cellsPerMeter;
+  for (let g = startGy; g < y0 + side; g += cellsPerMeter) {
+    const c = (g - y0) * scale;
+    mapCtx.beginPath(); mapCtx.moveTo(0, c); mapCtx.lineTo(W, c); mapCtx.stroke();
+  }
+  mapCtx.globalAlpha = 1;
+
+  const trail = state.missionTrace && state.missionTrace.length > 1 ? state.missionTrace : state.trail;
+  if (trail.length > 1) {
     mapCtx.strokeStyle = cssColor("--map-trail");
-    mapCtx.lineWidth = Math.max(2, scale * 0.6);
+    mapCtx.lineWidth = Math.max(4, scale * 1.2);
     mapCtx.lineJoin = "round";
+    mapCtx.lineCap = "round";
+    mapCtx.setLineDash([mapCtx.lineWidth * 0.1, mapCtx.lineWidth * 1.8]);
     mapCtx.beginPath();
-    state.trail.forEach((p, i) => {
+    trail.forEach((p, i) => {
       const [cx, cy] = toCanvas(p.x, p.y);
       if (i === 0) mapCtx.moveTo(cx, cy); else mapCtx.lineTo(cx, cy);
     });
     mapCtx.stroke();
+    mapCtx.setLineDash([]);
+    const [fx, fy] = toCanvas(trail[0].x, trail[0].y);
+    mapCtx.font = Math.round(Math.max(20, scale * 6)) + "px sans-serif";
+    mapCtx.textAlign = "left";
+    mapCtx.textBaseline = "bottom";
+    mapCtx.fillText("🚩", fx - 4, fy + 4);
   }
 
   if (map.robot) {
@@ -214,7 +242,62 @@ function drawMap(off, map, bounds) {
     mapCtx.fill();
     mapCtx.stroke();
     mapCtx.restore();
+    mapCtx.font = Math.round(r * 1.6) + "px sans-serif";
+    mapCtx.textAlign = "center";
+    mapCtx.textBaseline = "middle";
+    mapCtx.fillText("🤖", cx, cy - r * 1.9);
   }
+}
+
+// --- Misión de exploración -------------------------------------------------
+function formatTime(seconds) {
+  const s = Math.max(0, Math.round(seconds || 0));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+
+function celebrate() {
+  const pieces = ["🎉", "⭐", "🎊", "🤖", "🗺️"];
+  for (let i = 0; i < 28; i++) {
+    const el = document.createElement("span");
+    el.className = "confetti";
+    el.textContent = pieces[i % pieces.length];
+    el.style.left = Math.random() * 100 + "vw";
+    el.style.animationDuration = 2 + Math.random() * 2 + "s";
+    el.style.animationDelay = Math.random() * 0.8 + "s";
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 5000);
+  }
+}
+
+async function pollExplore() {
+  let info;
+  try { info = await api("/api/explore/status"); } catch (e) { return; }
+  state.missionTrace = (info.trace || []).map(([x, y]) => ({ x, y }));
+  const card = $("mission");
+  const last = info.last_result;
+  if (info.active) {
+    card.className = "card mission active";
+    $("mission-icon").textContent = "🚀";
+    $("mission-title").textContent = "¡Explorando el lugar!";
+    $("mission-hint").textContent = "Mira cómo el mapa crece y la flecha avanza.";
+    $("mission-time").textContent = formatTime(info.elapsed_s);
+    $("mission-distance").textContent = (info.travelled_m || 0).toFixed(1) + " m";
+  } else if (last) {
+    card.className = "card mission done";
+    $("mission-icon").textContent = last.coverage_complete ? "🏆" : "🏁";
+    $("mission-title").textContent = last.coverage_complete ? "¡Mapa completo!" : "Exploración terminada";
+    $("mission-hint").textContent = "Descubrió " + (last.known_percent || 0).toFixed(0) + " % del mapa.";
+    $("mission-time").textContent = formatTime(last.duration_s);
+    $("mission-distance").textContent = (last.travelled_m || 0).toFixed(1) + " m";
+  } else {
+    card.className = "card mission";
+  }
+  if (state.missionActive === true && !info.active) {
+    celebrate();
+    addStars(5);
+    toast("🎉 ¡El robot terminó de explorar! +5 ⭐");
+  }
+  state.missionActive = !!info.active;
 }
 
 // --- Cámara -----------------------------------------------------------------
@@ -368,6 +451,8 @@ async function init() {
   } catch (e) { /* servidor antiguo */ }
   pollStatus();
   pollMap();
+  pollExplore();
+  setInterval(pollExplore, POLL_STATUS_MS * 2);
   setInterval(pollStatus, POLL_STATUS_MS);
   setInterval(pollMap, POLL_MAP_MS);
   setInterval(pollCamera, POLL_CAMERA_MS);

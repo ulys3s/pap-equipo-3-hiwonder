@@ -38,7 +38,9 @@ HOST = "127.0.0.1"
 PORT = 8765
 MAX_DISTANCE_M = 2.0
 MAX_TURN_DEG = 360.0
-ARM_MAX_SECONDS = 300
+# Cubre una exploración completa (900 s) más margen; el lanzador de escritorio
+# desarma al terminar y cada armado sigue exigiendo confirmación humana.
+ARM_MAX_SECONDS = 930
 # Distancias LiDAR medidas desde el sensor. El robot empieza a maniobrar antes
 # de estos límites y los usa como paro duro, no como punto inicial de frenado.
 FRONT_HARD_STOP_M = 0.30
@@ -64,7 +66,19 @@ EXPLORE_MAX_DISTANCE_M = 30.0
 EXPLORE_DEFAULT_DISTANCE_M = 25.0
 EXPLORE_SEGMENT_M = 0.10
 EXPLORE_SPEED_MPS = 0.08
-EXPLORE_FRONTIER_MIN_CELLS = 4
+# Con espacio libre amplio el robot avanza tramos más largos y rápidos; cerca de
+# obstáculos vuelve al tramo corto original. Los paros duros no cambian.
+EXPLORE_OPEN_FRONT_M = 1.00
+EXPLORE_OPEN_SIDE_M = 0.45
+EXPLORE_OPEN_SEGMENT_M = 0.30
+EXPLORE_OPEN_SPEED_MPS = 0.13
+EXPLORE_MID_FRONT_M = 0.70
+EXPLORE_MID_SEGMENT_M = 0.20
+EXPLORE_MID_SPEED_MPS = 0.10
+EXPLORE_TURN_SPEED_RPS = 0.30
+EXPLORE_HEADING_TOLERANCE_DEG = 12.0
+EXPLORE_LOOKAHEAD_M = 0.40
+EXPLORE_FRONTIER_MIN_CELLS = 6
 EXPLORE_FRONTIER_REACHED_M = 0.32
 EXPLORE_FAILED_GOAL_RADIUS_M = 0.55
 EXPLORE_BLOCKED_GOAL_RETRIES = 3
@@ -134,6 +148,10 @@ class JetAutoBridge(Node):
         self.armed_until = float("inf") if self.auto_arm_on_boot else 0.0
         self.stop_generation = 0
         self.mission_cancel = threading.Event()
+        self.exploration_active = False
+        self.exploration_started = 0.0
+        self.exploration_travelled = 0.0
+        self.exploration_last_result = None
         self.last_stop_reason = "inicio"
 
         self.cmd_pub = self.create_publisher(Twist, "/controller/cmd_vel", 1)
@@ -565,7 +583,9 @@ class JetAutoBridge(Node):
                     "Tiempo máximo de avance excedido; progreso %.3f m" % progress
                 )
             except Exception as exc:
-                self.stop(str(exc))
+                # Una orden de paro del usuario ya cancela la misión por sí sola;
+                # un obstáculo sólo detiene este segmento y la exploración replanea.
+                self.stop(str(exc), cancel_mission=False)
                 raise
             finally:
                 self.stop(self.last_stop_reason, cancel_mission=False)
@@ -613,7 +633,9 @@ class JetAutoBridge(Node):
                     % (direction * math.degrees(accumulated), degrees)
                 )
             except Exception as exc:
-                self.stop(str(exc))
+                # Una orden de paro del usuario ya cancela la misión por sí sola;
+                # un obstáculo sólo detiene este segmento y la exploración replanea.
+                self.stop(str(exc), cancel_mission=False)
                 raise
             finally:
                 self.stop(self.last_stop_reason, cancel_mission=False)
@@ -1070,7 +1092,11 @@ class JetAutoBridge(Node):
         self.mission_cancel.clear()
         with self.state_lock:
             self.exploration_trace = []
+            self.exploration_active = True
+            self.exploration_travelled = 0.0
+            self.exploration_last_result = None
         started = time.monotonic()
+        self.exploration_started = started
         travelled = 0.0
         segments = 0
         turns = 0
@@ -1126,10 +1152,10 @@ class JetAutoBridge(Node):
                         finish_reason = "sin fronteras desconocidas alcanzables; cobertura terminada"
                         break
                     scan_turn = 90.0
-                    self.turn(scan_turn, speed_rps=0.16)
+                    self.turn(scan_turn, speed_rps=EXPLORE_TURN_SPEED_RPS)
                     turns += 1
                     turn_degrees += abs(scan_turn)
-                    time.sleep(0.8)
+                    time.sleep(0.5)
                     continue
                 no_frontier_rounds = 0
                 goal_x, goal_y = plan["goal"]
@@ -1140,7 +1166,7 @@ class JetAutoBridge(Node):
                 if math.hypot(goal_x - robot_x, goal_y - robot_y) < EXPLORE_FRONTIER_REACHED_M:
                     excluded_goals.append((goal_x, goal_y))
                     frontier_goals += 1
-                    self.turn(28.0, speed_rps=0.16)
+                    self.turn(28.0, speed_rps=EXPLORE_TURN_SPEED_RPS)
                     turns += 1
                     turn_degrees += 28.0
                     time.sleep(0.6)
@@ -1154,7 +1180,7 @@ class JetAutoBridge(Node):
 
                 if front < FRONT_MANEUVER_M or min(left, right) < SIDE_MANEUVER_M:
                     degrees = 55.0 if left >= right else -55.0
-                    self.turn(degrees, speed_rps=0.16)
+                    self.turn(degrees, speed_rps=EXPLORE_TURN_SPEED_RPS)
                     turn_degrees += abs(degrees)
                     turns += 1
                     goal_key = (round(goal_x, 1), round(goal_y, 1))
@@ -1164,21 +1190,27 @@ class JetAutoBridge(Node):
                     time.sleep(0.4)
                     continue
 
-                lookahead_cells = max(1, int(round(0.24 / plan["resolution"])))
+                lookahead_cells = max(1, int(round(EXPLORE_LOOKAHEAD_M / plan["resolution"])))
                 waypoint_index = min(len(plan["path"]) - 1, lookahead_cells)
                 waypoint = plan["path"][waypoint_index]
                 waypoint_x, waypoint_y = self._grid_to_world(map_msg, waypoint[0], waypoint[1])
                 desired_yaw = math.atan2(waypoint_y - robot_y, waypoint_x - robot_x)
                 heading_error = math.degrees(angle_delta(desired_yaw, robot_yaw))
-                if abs(heading_error) > 7.0:
+                if abs(heading_error) > EXPLORE_HEADING_TOLERANCE_DEG:
                     degrees = clamp(heading_error, -60.0, 60.0)
-                    self.turn(degrees, speed_rps=0.16)
+                    self.turn(degrees, speed_rps=EXPLORE_TURN_SPEED_RPS)
                     turn_degrees += abs(degrees)
                     turns += 1
                     continue
 
+                if front >= EXPLORE_OPEN_FRONT_M and min(left, right) >= EXPLORE_OPEN_SIDE_M:
+                    segment_limit, segment_speed = EXPLORE_OPEN_SEGMENT_M, EXPLORE_OPEN_SPEED_MPS
+                elif front >= EXPLORE_MID_FRONT_M:
+                    segment_limit, segment_speed = EXPLORE_MID_SEGMENT_M, EXPLORE_MID_SPEED_MPS
+                else:
+                    segment_limit, segment_speed = EXPLORE_SEGMENT_M, EXPLORE_SPEED_MPS
                 segment = min(
-                    EXPLORE_SEGMENT_M,
+                    segment_limit,
                     max_distance_m - travelled,
                     max(0.03, front - FRONT_HARD_STOP_M),
                 )
@@ -1186,7 +1218,7 @@ class JetAutoBridge(Node):
                     finish_reason = "límite de distancia de seguridad alcanzado"
                     break
                 try:
-                    moved = self.move(segment, speed_mps=EXPLORE_SPEED_MPS)
+                    moved = self.move(segment, speed_mps=segment_speed)
                 except RuntimeError as exc:
                     if "Obstáculo" not in str(exc):
                         raise
@@ -1198,6 +1230,7 @@ class JetAutoBridge(Node):
                 measured = abs(float(moved.get("distance_measured_m", segment)))
                 travelled += measured
                 segments += 1
+                self.exploration_travelled = travelled
 
             if travelled >= max_distance_m:
                 finish_reason = "límite de distancia de seguridad alcanzado"
@@ -1220,7 +1253,11 @@ class JetAutoBridge(Node):
 
         # Give SLAM time to incorporate the last scan before writing artifacts.
         time.sleep(1.5)
-        saved = self.save_map()
+        try:
+            saved = self.save_map()
+        finally:
+            with self.state_lock:
+                self.exploration_active = False
         saved.update({
             "exploration": "occupancy_frontier_lidar",
             "duration_s": round(time.monotonic() - started, 1),
@@ -1240,7 +1277,27 @@ class JetAutoBridge(Node):
             saved["warning"] = warning
         if vision_warning:
             saved["vision_warning"] = vision_warning
+        with self.state_lock:
+            self.exploration_last_result = {
+                key: saved.get(key) for key in (
+                    "duration_s", "travelled_m", "coverage_complete", "interrupted",
+                    "finish_reason", "known_percent", "archive",
+                )
+            }
         return saved
+
+    def exploration_status(self):
+        """Progress of the current or last exploration, for live viewers."""
+        with self.state_lock:
+            trace = self.exploration_trace[-800:]
+            return {
+                "ok": True,
+                "active": self.exploration_active,
+                "elapsed_s": round(time.monotonic() - self.exploration_started, 1) if self.exploration_active else None,
+                "travelled_m": round(self.exploration_travelled, 2),
+                "trace": [[round(x, 3), round(y, 3)] for x, y in trace],
+                "last_result": self.exploration_last_result,
+            }
 
     def map_status(self):
         with self.state_lock:
@@ -1520,6 +1577,8 @@ class ApiHandler(BaseHTTPRequestHandler):
                 self._send(503, {"ok": False, "error": str(exc)})
         elif self.path == "/map/status":
             self._send(200, BRIDGE.map_status())
+        elif self.path == "/explore/status":
+            self._send(200, BRIDGE.exploration_status())
         elif self.path == "/map/live":
             try:
                 self._send(200, BRIDGE.map_live())

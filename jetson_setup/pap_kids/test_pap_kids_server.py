@@ -45,7 +45,7 @@ class KidsServerTest(unittest.TestCase):
 
     def test_motion_routes_absent_from_whitelist(self):
         targets = {target for _, target, _ in kids.PROXY_ROUTES.values()}
-        self.assertEqual(targets, {"/status", "/map/live", "/camera.jpg", "/see", "/stop"})
+        self.assertEqual(targets, {"/status", "/map/live", "/camera.jpg", "/see", "/stop", "/explore/status"})
 
     def test_stop_requires_post(self):
         self.assertEqual(self.request("/api/stop")[0], 405)

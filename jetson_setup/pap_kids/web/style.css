@@ -142,12 +142,28 @@ main { padding: 16px; }
 .bar { height: 14px; background: var(--accent-soft); border-radius: 999px; overflow: hidden; margin-top: 8px; }
 .bar > div { height: 100%; width: 0; background: var(--accent); transition: width 0.6s; }
 
+.mission { border-color: var(--accent); }
+.mission.active { background: linear-gradient(135deg, var(--accent-soft), var(--card)); animation: glow 2s ease-in-out infinite; }
+.mission.done { border-color: var(--good); }
+@keyframes glow { 50% { box-shadow: 0 0 0 6px var(--accent-soft); } }
+.mission-head { display: flex; gap: 12px; align-items: center; }
+.mission-icon { font-size: 2.6rem; }
+.mission.active .mission-icon { animation: bounce 1s ease-in-out infinite; }
+@keyframes bounce { 50% { transform: translateY(-6px); } }
+.mission-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.mission-stats > div { background: var(--accent-soft); border-radius: 12px; padding: 8px 12px; }
+.mini-label { display: block; font-size: 0.8rem; color: var(--muted); }
+.mini { font-size: 1.4rem; font-weight: 900; color: var(--accent); }
+.confetti { position: fixed; top: -40px; font-size: 1.8rem; pointer-events: none; animation: fall linear forwards; }
+@keyframes fall { to { transform: translateY(110vh) rotate(540deg); } }
+
 .legend ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .swatch { display: inline-block; width: 18px; height: 18px; border-radius: 4px; vertical-align: -3px; margin-right: 6px; border: 1px solid var(--line); }
 .swatch.free { background: var(--map-free); }
 .swatch.wall { background: var(--map-wall); }
 .swatch.unknown { background: var(--map-unknown); }
 .swatch.trail { background: var(--map-trail); }
+.swatch.grid { background: repeating-linear-gradient(90deg, var(--map-free) 0 7px, var(--accent) 7px 9px); }
 
 #camera { width: 100%; border-radius: 12px; background: var(--accent-soft); min-height: 200px; display: block; }
 

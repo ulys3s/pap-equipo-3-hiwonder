@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Explorar con SLAM
+Comment=El robot explora y dibuja el mapa sin Internet
+Exec=python3 /opt/pap-robot/pap_explorar_slam.py
+Icon=applications-science
+Terminal=true
+Categories=Education;Science;

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Robot Explorador (app)
+Comment=Ver el mapa y el recorrido del robot
+Exec=xdg-open http://127.0.0.1:8080/#recorrido
+Icon=applications-internet
+Terminal=false
+Categories=Education;

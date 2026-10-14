@@ -24,7 +24,7 @@
   </header>
 
   <nav class="tabs" role="tablist">
-    <button role="tab" class="tab active" data-tab="map">🗺️ Mapa</button>
+    <button role="tab" class="tab active" data-tab="map">🗺️ Recorrido</button>
     <button role="tab" class="tab" data-tab="eyes">👀 Ojos</button>
     <button role="tab" class="tab" data-tab="challenges">🎯 Retos</button>
     <button role="tab" class="tab" data-tab="learn">📚 Aprende</button>
@@ -38,6 +38,19 @@
           <p id="map-empty" class="empty" hidden>El robot todavía no ha dibujado un mapa. Pide a un adulto que inicie SLAM.</p>
         </div>
         <div class="side">
+          <div class="card mission" id="mission">
+            <div class="mission-head">
+              <span class="mission-icon" id="mission-icon">💤</span>
+              <div>
+                <h2 id="mission-title">El robot está descansando</h2>
+                <p class="hint" id="mission-hint">Un adulto inicia la exploración con el ícono “Explorar con SLAM”.</p>
+              </div>
+            </div>
+            <div class="mission-stats">
+              <div><span class="mini-label">Tiempo</span><span class="mini" id="mission-time">0:00</span></div>
+              <div><span class="mini-label">Recorrido</span><span class="mini" id="mission-distance">0.0 m</span></div>
+            </div>
+          </div>
           <div class="card stat">
             <h2>Mapa descubierto</h2>
             <div class="big" id="known-area">-- m²</div>
@@ -55,6 +68,7 @@
               <li><span class="swatch wall"></span> Pared u obstáculo</li>
               <li><span class="swatch unknown"></span> Aún no explorado</li>
               <li><span class="swatch trail"></span> Camino del robot</li>
+              <li><span class="swatch grid"></span> Cada cuadro mide 1 metro</li>
             </ul>
           </div>
         </div>

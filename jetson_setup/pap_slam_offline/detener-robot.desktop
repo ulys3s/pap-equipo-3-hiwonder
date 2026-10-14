@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Detener robot
+Comment=Detiene y desarma el robot
+Exec=sh -c '/usr/local/bin/jetautoctl stop; /usr/local/bin/jetautoctl disarm'
+Icon=process-stop
+Terminal=false
+Categories=Education;
