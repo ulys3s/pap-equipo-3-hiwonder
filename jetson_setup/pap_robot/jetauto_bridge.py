@@ -103,6 +103,29 @@ def clamp(value, low, high):
     return max(low, min(high, value))
 
 
+def artifact_timestamp(directory, prefix, extension):
+    """Return a unique timestamp even when the offline Jetson clock is unset."""
+    os.makedirs(directory, exist_ok=True)
+    now = datetime.now(timezone.utc)
+    if now.year >= 2024:
+        base = now.strftime("%Y%m%dT%H%M%SZ")
+        candidate = base
+        suffix = 2
+        while os.path.exists(os.path.join(directory, prefix + candidate + extension)):
+            candidate = "%s_%02d" % (base, suffix)
+            suffix += 1
+        return candidate
+
+    # Jetsons without RTC or Internet commonly boot near the Unix epoch. Use a
+    # persistent sequence so maps are never overwritten and remain sortable.
+    index = 1
+    while True:
+        candidate = "offline_%04d" % index
+        if not os.path.exists(os.path.join(directory, prefix + candidate + extension)):
+            return candidate
+        index += 1
+
+
 def angle_delta(current, previous):
     return math.atan2(math.sin(current - previous), math.cos(current - previous))
 
@@ -710,8 +733,7 @@ class JetAutoBridge(Node):
             cv2.rectangle(image, (x1, max(0, y1 - 24)), (min(width - 1, x1 + 10 + len(label) * 9), y1), (0, 210, 255), -1)
             cv2.putText(image, label, (x1 + 4, max(16, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (10, 10, 10), 1, cv2.LINE_AA)
 
-        os.makedirs(CAPTURE_DIRECTORY, exist_ok=True)
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        timestamp = artifact_timestamp(CAPTURE_DIRECTORY, "camara_", ".jpg")
         path = os.path.join(CAPTURE_DIRECTORY, "camara_" + timestamp + ".jpg")
         if not cv2.imwrite(path, image, [cv2.IMWRITE_JPEG_QUALITY, 92]):
             raise RuntimeError("No se pudo guardar la imagen de la cámara")
@@ -1397,8 +1419,7 @@ class JetAutoBridge(Node):
         if msg is None or not fresh:
             raise RuntimeError("SLAM no ha publicado un mapa reciente")
 
-        os.makedirs(MAP_DIRECTORY, exist_ok=True)
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        timestamp = artifact_timestamp(MAP_DIRECTORY, "mapa_", ".yaml")
         stem = os.path.join(MAP_DIRECTORY, "mapa_" + timestamp)
         values = np.asarray(msg.data, dtype=np.int16).reshape(msg.info.height, msg.info.width)
         image = np.full(values.shape, 205, dtype=np.uint8)
