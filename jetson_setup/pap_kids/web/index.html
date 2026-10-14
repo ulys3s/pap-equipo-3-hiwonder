@@ -44,6 +44,7 @@
 
   <nav class="tabs" role="tablist">
     <button role="tab" class="tab active" data-tab="map">🗺️ Recorrido</button>
+    <button role="tab" class="tab" data-tab="mission">🧭 Mi misión</button>
     <button role="tab" class="tab" data-tab="eyes">👀 Ojos</button>
     <button role="tab" class="tab" data-tab="challenges">🎯 Retos</button>
     <button role="tab" class="tab" data-tab="learn">📚 Aprende</button>
@@ -91,6 +92,101 @@
             </ul>
           </div>
         </div>
+      </div>
+    </section>
+
+    <section id="tab-mission" class="panel">
+      <div class="mission-bar">
+        <span id="mission-mode" class="chip chip-sim">🧪 Simulación</span>
+        <span id="mission-state" class="chip chip-edit">✏️ Editando</span>
+        <span class="mission-bar-hint" id="mission-help">Toca el mapa para agregar hasta 4 puntos.</span>
+      </div>
+      <div class="mission-layout">
+        <div class="card mission-map-card">
+          <canvas id="mission-map" width="720" height="720" aria-label="Mapa para crear la misión"></canvas>
+          <p id="mission-map-empty" class="empty" hidden>Esperando el mapa del robot…</p>
+          <p id="mission-feedback" class="feedback" role="status"></p>
+          <div class="map-key">
+            <span><i class="key-planned"></i> Ruta planeada</span>
+            <span><i class="key-real"></i> Ruta recorrida</span>
+            <span><i class="key-point">A</i> Punto</span>
+            <span>🏠 Home</span>
+          </div>
+        </div>
+
+        <div class="mission-side">
+          <div class="card">
+            <div class="row-between">
+              <h2>Puntos de la misión</h2>
+              <span class="counter" id="mission-count">0 / 4</span>
+            </div>
+            <ol id="mission-points" class="points"></ol>
+            <p id="mission-points-empty" class="hint">Aún no hay puntos. Toca un lugar blanco del mapa.</p>
+            <label class="toggle"><input id="mission-home" type="checkbox" checked> Regresar a Home al terminar</label>
+          </div>
+
+          <div class="card">
+            <div class="mission-stats four">
+              <div><span class="mini-label">Tiempo</span><span class="mini" id="m-time">0:00</span></div>
+              <div><span class="mini-label">Distancia</span><span class="mini" id="m-distance">0.0 m</span></div>
+              <div><span class="mini-label">Avance</span><span class="mini" id="m-progress">0 %</span></div>
+              <div><span class="mini-label">Punto actual</span><span class="mini" id="m-current">–</span></div>
+            </div>
+            <div class="bar"><div id="m-bar"></div></div>
+            <p class="hint" id="m-planned">Ruta planeada: –</p>
+            <div class="button-row">
+              <button id="sim-start" class="primary" type="button">▶️ Simular misión</button>
+              <button id="sim-stop" class="secondary" type="button" disabled>⏹ Detener</button>
+              <label class="speed-pick">Animación
+                <select id="sim-speed"><option value="1">×1</option><option value="3" selected>×3</option><option value="6">×6</option></select>
+              </label>
+            </div>
+            <button id="mission-clear" class="link-button" type="button">Borrar todos los puntos</button>
+          </div>
+
+          <details class="card real-panel" id="real-panel">
+            <summary>🤖 Ejecutar en el robot real <span class="chip chip-locked">🔒 Bloqueado</span></summary>
+            <p class="hint">Para que el robot real se mueva deben cumplirse <strong>todas</strong> estas condiciones:</p>
+            <ul class="checks" id="real-checks"></ul>
+            <div class="adult">
+              <label for="adult-pin">PIN de adulto</label>
+              <div class="connect-row">
+                <input id="adult-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="••••">
+                <button id="adult-unlock" class="secondary" type="button">Desbloquear</button>
+              </div>
+              <p class="hint" id="adult-status">Bloqueado. El desbloqueo dura 5 minutos.</p>
+              <label class="toggle"><input id="adult-confirm" type="checkbox"> Soy un adulto, el área está despejada y estoy junto al interruptor</label>
+            </div>
+            <div class="button-row">
+              <button id="real-check" class="secondary" type="button">Verificar requisitos</button>
+              <button id="real-start" class="primary" type="button" disabled>🚀 Iniciar en el robot</button>
+            </div>
+            <p class="hint" id="real-result" role="status"></p>
+            <p class="pending">⚠️ Pendiente: el robot todavía no sabe navegar a coordenadas del mapa. Hasta que esa función exista y se pruebe con supervisión, el botón real permanece deshabilitado y la misión sólo se simula.</p>
+          </details>
+
+          <details class="card">
+            <summary>💾 Guardar, exportar e importar</summary>
+            <div class="button-row">
+              <button id="mission-save" class="secondary" type="button">Guardar en este dispositivo</button>
+              <button id="mission-export" class="secondary" type="button">Exportar JSON</button>
+              <button id="mission-copy" class="secondary" type="button">Copiar JSON</button>
+            </div>
+            <ul id="saved-missions" class="saved"></ul>
+            <label for="mission-import-file">Importar archivo .json</label>
+            <input id="mission-import-file" type="file" accept="application/json,.json">
+            <label for="mission-import-text">o pega el JSON aquí</label>
+            <textarea id="mission-import-text" rows="4" spellcheck="false"></textarea>
+            <button id="mission-import" class="secondary" type="button">Importar</button>
+            <p class="hint" id="mission-io-result" role="status"></p>
+          </details>
+        </div>
+      </div>
+
+      <div class="card narration">
+        <h2>¿Qué está pasando?</h2>
+        <p class="hint">Cada paso explica qué sensor o algoritmo tomó la decisión. Toca un paso para leer más.</p>
+        <ol id="mission-events" class="events"></ol>
       </div>
     </section>
 
@@ -183,6 +279,8 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="connect.js"></script>
+  <script src="mission.js"></script>
   <script src="app.js"></script>
+  <script src="mission-ui.js"></script>
 </body>
 </html>

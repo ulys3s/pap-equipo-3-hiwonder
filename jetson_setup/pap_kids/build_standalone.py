@@ -33,8 +33,10 @@ def main():
     html = html.replace('href="icon.svg"', 'href="%s"' % icon)
     html = html.replace('<link rel="stylesheet" href="style.css">', "<style>\n%s</style>" % read("style.css"))
     scripts = '<script type="text/plain" id="demo-camera-data">%s</script>\n' % camera
-    scripts += "<script>\n%s\n%s</script>" % (read("connect.js"), read("app.js"))
-    html = html.replace('<script src="connect.js"></script>\n  <script src="app.js"></script>', scripts)
+    scripts += "<script>\n%s\n%s\n%s\n%s</script>" % (
+        read("connect.js"), read("mission.js"), read("app.js"), read("mission-ui.js"))
+    html = html.replace('<script src="connect.js"></script>\n  <script src="mission.js"></script>\n'
+                        '  <script src="app.js"></script>\n  <script src="mission-ui.js"></script>', scripts)
     assert "src=\"app.js\"" not in html and "style.css" not in html
 
     os.makedirs(DIST, exist_ok=True)

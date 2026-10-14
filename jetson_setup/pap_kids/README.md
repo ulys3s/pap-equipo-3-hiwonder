@@ -15,6 +15,11 @@ y aprendan cómo funciona, sin poder moverlo.
   mecanum y seguridad.
 - **ALTO**: botón siempre visible que llama a `/stop` de la API PAP.
 
+## Mi misión
+
+Editor de misiones de hasta cuatro puntos con simulación educativa. Uso,
+seguridad y estado de la Fase 2 en [MI_MISION.md](MI_MISION.md).
+
 ## Arquitectura
 
 ```

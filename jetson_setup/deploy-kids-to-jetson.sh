@@ -16,8 +16,9 @@ scp "${ssh_opts[@]}" -q "$repo_dir/matlab/pap_slam2_viewer.m" "$target:$stage/ma
 ssh -t "${ssh_opts[@]}" "$target" "set -e
 cd '$stage/jetson_setup'
 source /opt/ros/humble/setup.bash
-python3 -m py_compile pap_robot/jetauto_bridge.py pap_kids/pap_kids_server.py pap_slam_offline/pap_explorar_slam.py
+python3 -m py_compile pap_robot/jetauto_bridge.py pap_kids/pap_kids_server.py pap_kids/mission_rules.py pap_slam_offline/pap_explorar_slam.py
 python3 pap_kids/test_pap_kids_server.py
+if command -v node >/dev/null; then node pap_kids/test_mission.js; fi
 sudo -n bash -lc 'source /opt/ros/humble/setup.bash; source /home/ubuntu/ros2_ws/install/setup.bash; cd "$stage/jetson_setup"; python3 pap_robot/test_frontier_logic.py'
 sudo ./pap_robot/install-pap-robot.sh
 sudo ./pap_kids/install-pap-kids.sh

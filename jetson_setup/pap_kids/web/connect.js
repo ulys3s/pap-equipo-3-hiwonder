@@ -74,7 +74,12 @@ async function robotFetchJson(path, options = {}) {
   if (robotLink.mode === "browser-demo") return robotLink.demo.handle(path, options);
   const response = await fetch(robotLink.base + path, { cache: "no-store", ...options });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok || data.ok === false) throw new Error(data.error || "Error " + response.status);
+  if (!response.ok || data.ok === false) {
+    const error = new Error(data.error || "Error " + response.status);
+    error.data = data;
+    error.status = response.status;
+    throw error;
+  }
   return data;
 }
 
@@ -95,8 +100,8 @@ class BrowserDemoRobot {
       for (let j = 0; j < n; j++) {
         const wall = [10, 11, n - 12, n - 11];
         if (wall.includes(i) || wall.includes(j)) this.truth[i * n + j] = 0;
-        if (i >= 30 && i < 50 && j >= 70 && j < 90) this.truth[i * n + j] = 0;
-        if (i >= 75 && i < 95 && j >= 25 && j < 33) this.truth[i * n + j] = 0;
+        if (i >= 52 && i < 68 && j >= 52 && j < 68) this.truth[i * n + j] = 0;  // mesa al centro
+        if (i >= 75 && i < 95 && j >= 14 && j < 20) this.truth[i * n + j] = 0;  // librero
       }
     }
     this.known = new Uint8Array(n * n);
@@ -181,12 +186,48 @@ class BrowserDemoRobot {
     return { ok: true, demo: true, objects, count: objects.length };
   }
 
+  // Mismas reglas que el servidor, para practicar sin robot. PIN de demo: 1234.
+  mission(route, options) {
+    const fail = (message, data) => { const e = new Error(message); e.data = { ok: false, error: message, ...data }; throw e; };
+    let body = {};
+    try { body = JSON.parse(options && options.body || "{}"); } catch (e) { fail("JSON inválido."); }
+    if (route === "/api/mission/status") return { ok: true, real_enabled: false, adult_configured: true, demo: true };
+    if (route === "/api/adult/lock") { this.adult = null; return { ok: true }; }
+    if (route === "/api/adult/unlock") {
+      if (body.pin !== "1234") fail("PIN incorrecto. En el modo demo el PIN es 1234.");
+      this.adult = { token: "demo-" + Math.random().toString(36).slice(2), expires: Date.now() + 300000 };
+      return { ok: true, token: this.adult.token, expires_in_s: 300, demo: true };
+    }
+    if (route === "/api/mission/validate") {
+      const errors = validateMission(body.mission, null);
+      if (errors.length) fail(errors[0], { errors });
+      return { ok: true, errors: [] };
+    }
+    if (route === "/api/mission/start") {
+      if (!this.adult || body.token !== this.adult.token) fail("Se necesita el desbloqueo de un adulto.");
+      if (Date.now() >= this.adult.expires) { this.adult = null; fail("El desbloqueo de adulto caducó. Vuelve a ingresar el PIN."); }
+      if (body.confirm !== true) fail("Un adulto debe confirmar el inicio de la misión.");
+      const errors = validateMission(body.mission, null);
+      if (errors.length) fail(errors[0], { errors });
+      const checks = [
+        { id: "armed", label: "Robot armado presencialmente", ok: false },
+        { id: "battery", label: "Batería por encima del límite", ok: true },
+        { id: "lidar", label: "LiDAR reciente", ok: true },
+        { id: "odom", label: "Odometría reciente", ok: true },
+        { id: "map", label: "Mapa SLAM reciente", ok: true },
+        { id: "idle", label: "Sin otra misión activa", ok: true },
+      ];
+      fail("Robot simulado: nunca está armado, así que la misión real no puede iniciar.", { checks });
+    }
+    fail("Ruta inexistente");
+  }
+
   cameraUrl() {
     const el = document.getElementById("demo-camera-data");
     return el ? el.textContent.trim() : "demo-camera.svg";
   }
 
-  async handle(path) {
+  async handle(path, options) {
     const route = path.split("?")[0];
     if (route === "/api/status") return this.status();
     if (route === "/api/map/live") return this.mapLive();
@@ -194,6 +235,7 @@ class BrowserDemoRobot {
     if (route === "/api/see") { await new Promise((r) => setTimeout(r, 700)); return this.see(); }
     if (route === "/api/stop") return { ok: true, demo: true, stopped: true };
     if (route === "/config.json") return { demo: true };
+    if (route.startsWith("/api/adult/") || route.startsWith("/api/mission/")) return this.mission(route, options);
     throw new Error("Ruta inexistente");
   }
 }

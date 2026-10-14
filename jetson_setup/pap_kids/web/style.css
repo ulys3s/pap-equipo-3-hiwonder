@@ -272,3 +272,100 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); ou
   .confetti { display: none; }
 }
 .vitals { flex-wrap: wrap; }
+
+/* --- Mi misión ------------------------------------------------------------ */
+.mission-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.mission-bar-hint { color: var(--muted); font-size: 0.95rem; }
+.chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  border-radius: 999px; padding: 5px 12px; font-weight: 800; font-size: 0.9rem;
+  border: 2px solid currentColor;
+}
+.chip-sim { color: var(--warn); }
+.chip-edit { color: var(--muted); }
+.chip-ready, .chip-done { color: var(--good); }
+.chip-running { color: var(--accent); }
+.chip-stop, .chip-locked { color: var(--stop); }
+.chip-locked { font-size: 0.8rem; padding: 2px 8px; margin-left: 6px; }
+
+.mission-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.mission-side { display: grid; gap: 16px; min-width: 0; }
+#mission-map { width: 100%; height: auto; aspect-ratio: 1; max-width: 100%; border-radius: 12px; cursor: crosshair; touch-action: manipulation; display: block; }
+.feedback { min-height: 1.4em; font-weight: 700; margin: 10px 0 0; }
+.feedback.good { color: var(--good); }
+.feedback.warn { color: var(--warn); }
+.feedback.bad { color: var(--stop); }
+.map-key { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; font-size: 0.9rem; color: var(--muted); }
+.map-key i { display: inline-block; vertical-align: middle; margin-right: 4px; }
+.key-planned { width: 26px; border-top: 4px dashed var(--accent); }
+.key-real { width: 26px; border-top: 4px solid var(--map-trail); }
+.key-point { width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; font-style: normal; font-size: 0.75rem; font-weight: 800; text-align: center; line-height: 20px; }
+
+.row-between { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.counter { font-weight: 900; color: var(--accent); font-variant-numeric: tabular-nums; }
+.points { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
+.point { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; background: var(--accent-soft); border-radius: 14px; padding: 10px; }
+.point-badge { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 900; font-size: 1.2rem; display: grid; place-items: center; }
+.point-body { display: grid; gap: 6px; min-width: 0; }
+.coords { font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.action-controls { display: flex; flex-wrap: wrap; gap: 6px; }
+.action-controls select, .speed-pick select {
+  font: inherit; font-size: 0.95rem; padding: 8px 10px; border-radius: 10px;
+  border: 2px solid var(--line); background: var(--card); color: var(--ink); min-height: 44px; max-width: 100%;
+}
+.point-tools { display: flex; flex-direction: column; gap: 4px; }
+.point-tools button {
+  min-width: 40px; min-height: 36px; border-radius: 10px; border: 2px solid var(--line);
+  background: var(--card); color: var(--ink); font-weight: 800; cursor: pointer;
+}
+.point-tools button:disabled { opacity: 0.4; cursor: default; }
+.toggle { display: flex; gap: 10px; align-items: center; font-weight: 700; margin-top: 8px; cursor: pointer; }
+.toggle input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+
+.mission-stats.four { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 0; }
+.button-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.button-row .primary, .button-row .secondary { min-height: 48px; }
+.secondary {
+  background: var(--card); color: var(--accent); border: 2px solid var(--accent);
+  border-radius: 14px; padding: 10px 16px; font: inherit; font-weight: 800; cursor: pointer;
+}
+.secondary:disabled { opacity: 0.45; cursor: default; }
+.link-button { background: none; border: none; color: var(--accent); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; padding: 6px 0; }
+.link-button:disabled { opacity: 0.45; cursor: default; }
+.speed-pick { display: inline-flex; gap: 6px; align-items: center; font-size: 0.9rem; color: var(--muted); }
+
+details.card > summary { font-weight: 800; cursor: pointer; font-size: 1.05rem; }
+details.card[open] > summary { margin-bottom: 10px; }
+.checks { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 4px; font-size: 0.95rem; }
+.checks .ok { color: var(--good); }
+.checks .no { color: var(--ink); }
+.adult { display: grid; gap: 6px; margin-top: 8px; }
+.adult label[for] { font-weight: 800; }
+.pending { background: var(--accent-soft); border-radius: 12px; padding: 10px 12px; font-size: 0.9rem; margin: 12px 0 0; }
+.saved { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 4px; }
+.saved li { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+details.card textarea {
+  width: 100%; font: 0.85rem ui-monospace, Menlo, monospace; border-radius: 10px; padding: 8px;
+  border: 2px solid var(--line); background: var(--bg); color: var(--ink); margin: 4px 0 8px;
+}
+details.card input[type="file"] { margin: 4px 0 10px; max-width: 100%; }
+details.card label { display: block; font-weight: 700; margin-top: 8px; }
+details.card label.toggle { display: flex; }
+
+.narration { margin-top: 16px; }
+.events { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+.event details { background: var(--accent-soft); border-radius: 12px; padding: 10px 14px; }
+.event summary { font-weight: 800; cursor: pointer; }
+.event p { margin: 8px 0 0; line-height: 1.45; }
+.event-done details { background: color-mix(in srgb, var(--good) 18%, var(--card)); }
+.event-interrupted details { background: color-mix(in srgb, var(--stop) 18%, var(--card)); }
+.tag { display: inline-block; font-size: 0.75rem; font-weight: 800; letter-spacing: 0.03em; text-transform: uppercase; background: var(--card); color: var(--accent); border-radius: 999px; padding: 2px 8px; margin-right: 4px; }
+.event-photo { max-width: 260px; width: 100%; border-radius: 10px; margin-top: 8px; display: block; }
+.seen { font-weight: 700; }
+
+@media (max-width: 900px) {
+  .mission-layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .mission-stats.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

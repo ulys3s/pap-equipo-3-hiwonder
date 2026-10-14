@@ -54,6 +54,7 @@ document.querySelectorAll(".tab").forEach((tab) => {
 
 // --- ALTO -------------------------------------------------------------------
 $("stop").addEventListener("click", async () => {
+  if (typeof onEmergencyStop === "function") onEmergencyStop();
   try {
     await api("/api/stop", { method: "POST" });
     toast("✋ ¡El robot se detuvo!");
@@ -83,6 +84,7 @@ async function pollStatus() {
     $("front").textContent = front == null ? "-- cm" : Math.round(front * 100) + " cm";
   } catch (e) {
     state.status = null;
+    if (typeof onConnectionLost === "function") onConnectionLost();
     $("connection").textContent = "Sin conexión con el robot";
     $("connection").className = "connection bad";
   }
@@ -134,8 +136,10 @@ async function pollMap() {
   const unknown = hexToRgb(cssColor("--map-unknown"));
   let known = 0;
   let minX = map.width, minY = map.height, maxX = -1, maxY = -1;
+  const gray = new Uint8Array(map.width * map.height);
   for (let i = 0; i < pixels.data.length; i += 4) {
     const v = pixels.data[i];
+    gray[i / 4] = v;
     const color = v > 230 ? free : v < 50 ? wall : unknown;
     if (color !== unknown) {
       known += 1;
@@ -155,7 +159,14 @@ async function pollMap() {
       if (state.trail.length > TRAIL_MAX) state.trail.shift();
     }
   }
-  drawMap(off, map, maxX < 0 ? null : { minX, minY, maxX, maxY });
+  const bounds = maxX < 0 ? null : { minX, minY, maxX, maxY };
+  state.mapView = { off, bounds };
+  state.grid = {
+    width: map.width, height: map.height, resolution: map.resolution_m,
+    originX: map.origin.x_m, originY: map.origin.y_m, cells: gray,
+  };
+  drawMap(off, map, bounds);
+  if (typeof onMissionMapUpdated === "function") onMissionMapUpdated();
   $("known-area").textContent = state.knownArea.toFixed(1) + " m²";
   $("known-bar").style.width = Math.min(100, state.knownArea * 100 / AREA_BAR_MAX_M2) + "%";
 }

@@ -21,6 +21,8 @@ import zlib
 import base64
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import mission_rules
+
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("image/svg+xml", ".svg")
 WEB_DIRECTORY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -80,12 +82,14 @@ class DemoRobot:
             for j in range(n):
                 if i in (10, 11, n - 12, n - 11) or j in (10, 11, n - 12, n - 11):
                     self.truth[i][j] = 0
-        for i in range(30, 50):
-            for j in range(70, 90):
-                self.truth[i][j] = 0  # una mesa
+        # El robot simulado recorre un círculo de 1.6 m alrededor del centro;
+        # los muebles quedan fuera de ese camino para no atravesarlos.
+        for i in range(52, 68):
+            for j in range(52, 68):
+                self.truth[i][j] = 0  # una mesa al centro
         for i in range(75, 95):
-            for j in range(25, 33):
-                self.truth[i][j] = 0  # un librero
+            for j in range(14, 20):
+                self.truth[i][j] = 0  # un librero junto a la pared
         self.known = [[False] * n for _ in range(n)]
         self.trace = []
 
@@ -171,10 +175,20 @@ class DemoRobot:
         return {"ok": True, "demo": True, "objects": objects, "count": len(objects)}
 
 
+# La ejecución real de misiones necesita navegación a coordenadas en el puente,
+# que todavía no existe. Mientras sea False, /api/mission/start sólo verifica
+# requisitos y nunca envía órdenes de movimiento.
+REAL_MISSIONS_ENABLED = False
+MAX_BODY_BYTES = 16384
+
+
 class KidsHandler(BaseHTTPRequestHandler):
     server_version = "PAPKids/1.0"
     demo = None
     see_limiter = RateLimiter(SEE_MIN_INTERVAL_S)
+    adult = mission_rules.AdultGate(None)
+    mission_lock = threading.Lock()
+    body = b""
 
     def log_message(self, fmt, *args):
         pass
@@ -256,10 +270,119 @@ class KidsHandler(BaseHTTPRequestHandler):
         except (urllib.error.URLError, OSError) as exc:
             self._send(502, {"ok": False, "error": "La API del robot no responde: %s" % exc})
 
+    # --- Mi misión -------------------------------------------------------------
+    def _json_body(self):
+        try:
+            data = json.loads(self.body.decode("utf-8") or "{}")
+        except (UnicodeDecodeError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def _bridge_get(self, target, timeout=4.0):
+        if self.demo is not None:
+            return {"/status": self.demo.status, "/map/live": self.demo.map_live,
+                    "/explore/status": self.demo.explore_status}[target]()
+        with urllib.request.urlopen(BRIDGE_URL + target, timeout=timeout) as response:
+            return json.loads(response.read().decode("utf-8"))
+
+    def _current_grid(self):
+        try:
+            payload = self._bridge_get("/map/live", 5.0)
+        except Exception:
+            return None
+        if not payload.get("map_ready"):
+            return None
+        try:
+            return mission_rules.Grid.from_map_live(payload)
+        except Exception:
+            return None
+
+    def _robot_checks(self):
+        try:
+            status = self._bridge_get("/status", 3.0)
+        except Exception:
+            status = {}
+        try:
+            explore = self._bridge_get("/explore/status", 3.0)
+        except Exception:
+            explore = {}
+        battery = status.get("battery_raw")
+        minimum = status.get("minimum_battery_mv", 10230)
+        return [
+            {"id": "armed", "label": "Robot armado presencialmente", "ok": bool(status.get("armed"))},
+            {"id": "battery", "label": "Batería por encima del límite", "ok": battery is not None and battery >= minimum},
+            {"id": "lidar", "label": "LiDAR reciente", "ok": bool(status.get("lidar_ready"))},
+            {"id": "odom", "label": "Odometría reciente", "ok": bool(status.get("odom_ready", status.get("demo")))},
+            {"id": "map", "label": "Mapa SLAM reciente", "ok": bool(status.get("map_ready"))},
+            {"id": "idle", "label": "Sin otra misión activa", "ok": bool(status) and not explore.get("active")},
+        ]
+
+    def _mission(self, method, path):
+        if method != "POST" and path != "/api/mission/status":
+            return self._send(405, {"ok": False, "error": "Método no permitido"})
+        if path == "/api/mission/status":
+            return self._send(200, {
+                "ok": True,
+                "real_enabled": REAL_MISSIONS_ENABLED,
+                "adult_configured": self.adult.configured,
+                "adult_seconds_left": self.adult.remaining(),
+                "pending": "La navegación a coordenadas todavía no está implementada en el robot.",
+            })
+        body = self._json_body()
+        if body is None:
+            return self._send(400, {"ok": False, "error": "JSON inválido."})
+        if path == "/api/adult/unlock":
+            token, error = self.adult.unlock(body.get("pin"))
+            if error:
+                return self._send(403, {"ok": False, "error": error})
+            return self._send(200, {"ok": True, "token": token, "expires_in_s": self.adult.ttl_s})
+        if path == "/api/adult/lock":
+            self.adult.lock_now()
+            return self._send(200, {"ok": True})
+        if path == "/api/mission/validate":
+            mission = body.get("mission")
+            errors = mission_rules.validate_mission(mission, self._current_grid())
+            return self._send(200 if not errors else 400, {"ok": not errors, "errors": errors})
+        if path == "/api/mission/start":
+            if not self.mission_lock.acquire(blocking=False):
+                return self._send(409, {"ok": False, "error": "Ya hay una solicitud de misión en curso."})
+            try:
+                return self._mission_start(body)
+            finally:
+                self.mission_lock.release()
+        return self._send(404, {"ok": False, "error": "Ruta inexistente"})
+
+    def _mission_start(self, body):
+        auth_error = self.adult.check(body.get("token"))
+        if auth_error:
+            return self._send(403, {"ok": False, "error": auth_error})
+        if body.get("confirm") is not True:
+            return self._send(400, {"ok": False, "error": "Un adulto debe confirmar el inicio de la misión."})
+        extra = sorted(set(body) - {"token", "confirm", "mission"})
+        if extra:
+            return self._send(400, {"ok": False, "error": "Campo no permitido: " + ", ".join(extra)})
+        grid = self._current_grid()
+        errors = mission_rules.validate_mission(body.get("mission"), grid)
+        if grid is None:
+            errors.append("No hay un mapa SLAM reciente para comprobar los puntos.")
+        if errors:
+            return self._send(400, {"ok": False, "errors": errors, "error": errors[0]})
+        checks = self._robot_checks()
+        if not all(item["ok"] for item in checks):
+            return self._send(409, {"ok": False, "checks": checks,
+                                    "error": "El robot no cumple todos los requisitos de seguridad."})
+        if not REAL_MISSIONS_ENABLED:
+            return self._send(501, {"ok": False, "checks": checks,
+                                    "error": "Requisitos cumplidos, pero la navegación real a puntos aún no está habilitada."})
+        return self._send(501, {"ok": False, "error": "No implementado."})
+
     def _route(self, method):
         path = self.path.split("?", 1)[0]
         if path in PROXY_ROUTES:
             return self._proxy(method, path)
+        if path in ("/api/mission/status", "/api/mission/validate", "/api/mission/start",
+                    "/api/adult/unlock", "/api/adult/lock"):
+            return self._mission(method, path)
         if path.startswith("/api/"):
             return self._send(404, {"ok": False, "error": "Ruta inexistente"})
         if method != "GET":
@@ -272,9 +395,13 @@ class KidsHandler(BaseHTTPRequestHandler):
         self._route("GET")
 
     def do_POST(self):
-        length = int(self.headers.get("Content-Length", "0") or 0)
-        if length:
-            self.rfile.read(min(length, 4096))
+        try:
+            length = int(self.headers.get("Content-Length", "0") or 0)
+        except ValueError:
+            length = 0
+        if length > MAX_BODY_BYTES:
+            return self._send(413, {"ok": False, "error": "Solicitud demasiado grande."})
+        self.body = self.rfile.read(length) if length > 0 else b""
         self._route("POST")
 
 
@@ -285,6 +412,7 @@ def main():
     parser.add_argument("--demo", action="store_true", help="datos simulados, sin robot")
     args = parser.parse_args()
     KidsHandler.demo = DemoRobot() if args.demo else None
+    KidsHandler.adult = mission_rules.AdultGate(mission_rules.load_pin(args.demo))
     server = ThreadingHTTPServer((args.host, args.port), KidsHandler)
     mode = "demo" if args.demo else "robot " + BRIDGE_URL
     print("App PAP Kids en http://%s:%d (%s)" % (args.host, args.port, mode), flush=True)
