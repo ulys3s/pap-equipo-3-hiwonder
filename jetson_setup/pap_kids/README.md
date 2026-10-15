@@ -20,6 +20,11 @@ y aprendan cómo funciona, sin poder moverlo.
 Editor de misiones de hasta cuatro puntos con simulación educativa. Uso,
 seguridad y estado de la Fase 2 en [MI_MISION.md](MI_MISION.md).
 
+## Rutas
+
+Cargar un mapa guardado, ubicar al robot y dibujar la ruta con el dedo o el
+mouse: [RUTAS.md](RUTAS.md). Mediciones físicas: [MEDICIONES.md](../../docs/MEDICIONES.md).
+
 ## Arquitectura
 
 ```

@@ -111,6 +111,21 @@ const tests = {
     assert.strictEqual(sim.phase, "interrupted");
     assert.strictEqual(sim.travelled, before);
   },
+  "rutas dibujadas: simplificar, remuestrear y validar"() {
+    const g = room();
+    const wobbly = [];
+    for (let x = 1; x <= 5; x += 0.05) wobbly.push([x, 1 + (Math.round(x * 20) % 2 ? 0.01 : -0.01)]);
+    const simple = M.simplifyRoute(wobbly);
+    assert.strictEqual(simple.length, 2);
+    const dense = M.resampleRoute(simple);
+    assert.ok(dense.length >= 14);
+    assert.strictEqual(M.routeProblem(g, dense), null);
+    assert.ok(/pared/.test(M.routeProblem(g, [[1, 3.5], [5, 3.5]]).text));        // atraviesa la mesa
+    assert.ok(/desconocida/.test(M.routeProblem(g, [[5.2, 5.6], [5.5, 5.6]]).text));
+    assert.ok(M.routeProblem(g, [[1, 1]]));
+    assert.ok(M.routeProblem(g, [[1, 1], [NaN, 2]]));
+    assert.ok(/20 cm/.test(M.routeProblem(g, [[0.18, 1], [0.18, 4]]).text));
+  },
 };
 
 let failed = 0;

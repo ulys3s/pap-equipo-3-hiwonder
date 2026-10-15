@@ -225,5 +225,96 @@ class MissionServerTest(unittest.TestCase):
         self.assertEqual(list(cells), [v for row in rows for v in row])
 
 
+class RouteServerTest(unittest.TestCase):
+    """Mapas guardados, ubicación inicial y recorrido de rutas dibujadas (demo)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.clock = FakeClock()
+        kids.KidsHandler.demo = kids.DemoRobot()
+        kids.KidsHandler.adult = mission_rules.AdultGate("2468", ttl_s=60, clock=cls.clock)
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), kids.KidsHandler)
+        cls.base = "http://127.0.0.1:%d" % cls.server.server_address[1]
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    post = MissionServerTest.post
+    unlock = MissionServerTest.unlock
+
+    def get(self, path):
+        try:
+            with urllib.request.urlopen(self.base + path, timeout=10) as response:
+                return response.status, json.loads(response.read())
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read() or b"{}")
+
+    def load_map(self):
+        token = self.unlock()
+        self.assertEqual(self.post("/api/nav/mode", {"token": token, "mode": "localization", "map": "mapa_demo"})[0], 200)
+        self.assertEqual(self.post("/api/nav/initial_pose", {"token": token, "x_m": 1.5, "y_m": 1.5, "yaw_rad": 0.0})[0], 200)
+        return token
+
+    def test_lists_and_reads_saved_maps(self):
+        status, body = self.get("/api/maps")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["maps"][0]["name"], "mapa_demo")
+        status, body = self.get("/api/maps/mapa_demo")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["png_base64"].startswith("iVBORw0KGgo"))
+        self.assertEqual(self.get("/api/maps/..%2Fetc")[0], 404)
+        self.assertEqual(self.get("/api/maps/no_existe")[0], 404)
+
+    def test_mode_change_and_pose_require_adult(self):
+        kids.KidsHandler.adult.lock_now()
+        self.assertEqual(self.post("/api/nav/mode", {"mode": "localization", "map": "mapa_demo"})[0], 403)
+        self.assertEqual(self.post("/api/nav/initial_pose", {"x_m": 1, "y_m": 1, "yaw_rad": 0})[0], 403)
+        self.assertEqual(self.post("/api/routes/mapa_demo", {"points": [[1, 1], [2, 1]]})[0], 403)
+
+    def test_route_run_requires_adult_and_confirmation(self):
+        token = self.load_map()
+        route = [[1.5, 1.5], [4.5, 1.5]]
+        kids.KidsHandler.adult.lock_now()
+        self.assertEqual(self.post("/api/route/run", {"confirm": True, "points": route})[0], 403)
+        token = self.unlock()
+        self.assertEqual(self.post("/api/route/run", {"token": token, "points": route})[0], 400)
+        status, body = self.post("/api/route/run", {"token": token, "confirm": True, "points": route, "speed_mps": 1})
+        self.assertEqual(status, 400)
+        self.assertIn("no permitido", body["error"])
+
+    def test_route_through_wall_is_rejected(self):
+        token = self.load_map()
+        status, body = self.post("/api/route/run", {"token": token, "confirm": True, "points": [[1.5, 3.0], [4.5, 3.0]]})
+        self.assertEqual(status, 400)
+        self.assertIn("pared", body["error"])
+        status, _ = self.post("/api/route/run", {"token": token, "confirm": True, "points": [[1.5, 1.5]] * 201})
+        self.assertEqual(status, 400)
+
+    def test_demo_route_runs_and_stop_cancels(self):
+        token = self.load_map()
+        status, body = self.post("/api/route/run", {"token": token, "confirm": True, "points": [[1.5, 1.5], [4.5, 1.5]]})
+        self.assertEqual(status, 200, body)
+        self.assertTrue(self.get("/api/route/status")[1]["active"])
+        self.assertEqual(self.post("/api/stop", {})[0], 200)
+        result = self.get("/api/route/status")[1]
+        self.assertFalse(result["active"])
+        self.assertFalse(result["result"]["completed"])
+
+    def test_route_must_start_near_robot(self):
+        token = self.load_map()
+        status, body = self.post("/api/route/run", {"token": token, "confirm": True, "points": [[4.5, 1.5], [4.5, 4.5]]})
+        self.assertEqual(status, 409)
+        self.assertIn("inicio de la ruta", body["error"])
+
+    def test_save_default_route(self):
+        token = self.load_map()
+        self.assertEqual(self.post("/api/routes/mapa_demo", {"token": token, "name": "Vuelta", "points": [[1.5, 1.5], [4.5, 1.5]]})[0], 200)
+        self.assertEqual(self.get("/api/routes/mapa_demo")[1]["route"]["name"], "Vuelta")
+        self.assertEqual(self.post("/api/routes/mapa_demo", {"token": token, "points": [[1, 1]]})[0], 400)
+
+
 if __name__ == "__main__":
     unittest.main()

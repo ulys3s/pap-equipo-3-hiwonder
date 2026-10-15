@@ -88,9 +88,9 @@ class Grid:
             return "occupied"
         return "unknown"
 
-    def clearance_cells(self, col, row):
+    def clearance_cells(self, col, row, clearance_m=ROBOT_CLEARANCE_M):
         """Distancia de Chebyshev (celdas) a la celda no libre más cercana, acotada."""
-        need = int(math.ceil(ROBOT_CLEARANCE_M / self.resolution))
+        need = int(math.ceil(clearance_m / self.resolution))
         for radius in range(0, need + 1):
             for r in range(row - radius, row + radius + 1):
                 for c in range(col - radius, col + radius + 1):
@@ -100,7 +100,7 @@ class Grid:
                         return radius
         return need + 1
 
-    def point_problem(self, x, y):
+    def point_problem(self, x, y, clearance_m=ROBOT_CLEARANCE_M):
         col, row = self.cell(x, y)
         kind = self.kind(col, row)
         if kind == "outside":
@@ -109,8 +109,8 @@ class Grid:
             return "Ahí hay una pared u obstáculo: el LiDAR lo detectó."
         if kind == "unknown":
             return "Zona desconocida: el robot todavía no la ha explorado."
-        if self.clearance_cells(col, row) < int(math.ceil(ROBOT_CLEARANCE_M / self.resolution)):
-            return "Muy cerca de una pared: el robot necesita 25 cm de margen."
+        if self.clearance_cells(col, row, clearance_m) < int(math.ceil(clearance_m / self.resolution)):
+            return "Muy cerca de una pared: el robot necesita %d cm de margen." % round(clearance_m * 100)
         return None
 
 
@@ -157,6 +157,38 @@ def validate_mission(mission, grid=None):
         if action_error:
             errors.append(name + ": " + action_error)
     return errors
+
+
+ROUTE_MAX_POINTS = 200
+ROUTE_MAX_LENGTH_M = 40.0
+ROUTE_CLEARANCE_M = 0.20
+
+
+def validate_route_points(points, grid=None):
+    """Ruta dibujada: lista de [x, y] en metros. Mismas reglas que pap_navigation.py."""
+    if not isinstance(points, list):
+        return ["La ruta debe ser una lista de puntos [x, y]."]
+    if len(points) < 2:
+        return ["Dibuja una ruta de al menos dos puntos."]
+    if len(points) > ROUTE_MAX_POINTS:
+        return ["La ruta tiene demasiados puntos (máximo %d)." % ROUTE_MAX_POINTS]
+    if not all(isinstance(p, list) and len(p) == 2 and all(_is_number(v) and abs(v) <= 1000 for v in p) for p in points):
+        return ["La ruta tiene coordenadas inválidas."]
+    length = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(points, points[1:]))
+    if length > ROUTE_MAX_LENGTH_M:
+        return ["La ruta mide más de %d m." % int(ROUTE_MAX_LENGTH_M)]
+    if grid is None:
+        return []
+    step = grid.resolution
+    for i, (a, b) in enumerate(zip(points, points[1:])):
+        dist = math.hypot(b[0] - a[0], b[1] - a[1])
+        samples = max(1, int(math.ceil(dist / step)))
+        for k in range(samples + 1):
+            t = k / samples
+            problem = grid.point_problem(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, ROUTE_CLEARANCE_M)
+            if problem:
+                return ["Tramo %d: %s" % (i + 1, problem)]
+    return []
 
 
 def decode_gray_png(data):

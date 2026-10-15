@@ -369,3 +369,20 @@ details.card label.toggle { display: flex; }
 @media (max-width: 480px) {
   .mission-stats.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* --- Rutas ------------------------------------------------------------------ */
+.route-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.tool {
+  min-height: 44px; padding: 8px 14px; border-radius: 12px; font: inherit; font-weight: 800;
+  border: 2px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer;
+}
+.tool.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+#route-canvas { width: 100%; height: auto; aspect-ratio: 1; max-width: 100%; border-radius: 12px; display: block; touch-action: none; cursor: crosshair; background: var(--map-unknown); }
+.key-route { width: 26px; border-top: 5px solid var(--good); }
+.key-bad { width: 26px; border-top: 5px solid var(--stop); }
+.wide-select {
+  width: 100%; font: inherit; padding: 10px 12px; border-radius: 12px; min-height: 48px;
+  border: 2px solid var(--line); background: var(--card); color: var(--ink);
+}
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.static-events { margin-top: 8px; }

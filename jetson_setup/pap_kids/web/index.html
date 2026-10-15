@@ -45,6 +45,7 @@
   <nav class="tabs" role="tablist">
     <button role="tab" class="tab active" data-tab="map">🗺️ Recorrido</button>
     <button role="tab" class="tab" data-tab="mission">🧭 Mi misión</button>
+    <button role="tab" class="tab" data-tab="routes">🛣️ Rutas</button>
     <button role="tab" class="tab" data-tab="eyes">👀 Ojos</button>
     <button role="tab" class="tab" data-tab="challenges">🎯 Retos</button>
     <button role="tab" class="tab" data-tab="learn">📚 Aprende</button>
@@ -190,6 +191,88 @@
       </div>
     </section>
 
+    <section id="tab-routes" class="panel">
+      <div class="mission-bar">
+        <span id="nav-mode-chip" class="chip chip-edit">🧭 Mapeando (SLAM)</span>
+        <span id="nav-loc-chip" class="chip chip-stop">❓ Robot sin ubicar</span>
+        <span id="route-state-chip" class="chip chip-edit">✏️ Sin ruta</span>
+      </div>
+      <div class="mission-layout">
+        <div class="card mission-map-card">
+          <div class="route-tools" role="toolbar" aria-label="Herramientas del mapa">
+            <button id="tool-draw" class="tool active" type="button" aria-pressed="true">✏️ Dibujar ruta</button>
+            <button id="tool-place" class="tool" type="button" aria-pressed="false">📍 Ubicar robot</button>
+            <button id="route-clear" class="tool" type="button">🧽 Borrar ruta</button>
+          </div>
+          <canvas id="route-canvas" width="720" height="720" aria-label="Mapa guardado para dibujar la ruta"></canvas>
+          <p id="route-map-empty" class="empty">Elige un mapa guardado para empezar.</p>
+          <p id="route-feedback" class="feedback" role="status"></p>
+          <div class="map-key">
+            <span><i class="key-route"></i> Ruta dibujada</span>
+            <span><i class="key-real"></i> Recorrido</span>
+            <span><i class="key-bad"></i> Tramo no permitido</span>
+          </div>
+        </div>
+
+        <div class="mission-side">
+          <div class="card">
+            <h2>1. Mapa guardado</h2>
+            <label for="route-map-select" class="sr-only">Mapa guardado</label>
+            <select id="route-map-select" class="wide-select"></select>
+            <div class="button-row">
+              <button id="nav-load" class="secondary" type="button">📥 Usar en el robot</button>
+              <button id="nav-slam" class="link-button" type="button">Volver a mapear</button>
+            </div>
+            <p class="hint" id="nav-hint">El robot deja de mapear y se ubica en el mapa guardado con AMCL (LiDAR + odometría).</p>
+          </div>
+
+          <div class="card">
+            <h2>2. Ruta</h2>
+            <p class="hint">Con <strong>Dibujar ruta</strong>, arrastra el dedo o el mouse desde el robot. Con <strong>Ubicar robot</strong>, toca dónde está y arrastra hacia donde mira.</p>
+            <div class="mission-stats four">
+              <div><span class="mini-label">Largo</span><span class="mini" id="r-length">0.0 m</span></div>
+              <div><span class="mini-label">Puntos</span><span class="mini" id="r-points">0</span></div>
+              <div><span class="mini-label">Avance</span><span class="mini" id="r-progress">0 %</span></div>
+              <div><span class="mini-label">Tiempo</span><span class="mini" id="r-time">0:00</span></div>
+            </div>
+            <div class="bar"><div id="r-bar"></div></div>
+            <div class="button-row">
+              <button id="route-sim" class="primary" type="button" disabled>▶️ Simular</button>
+              <button id="route-default-load" class="secondary" type="button" disabled>📂 Ruta por defecto</button>
+              <button id="route-default-save" class="secondary" type="button" disabled>💾 Guardar por defecto</button>
+            </div>
+          </div>
+
+          <div class="card real-panel">
+            <h2>3. Recorrer en el robot</h2>
+            <ul class="checks" id="route-checks"></ul>
+            <div class="adult">
+              <label for="route-pin">PIN de adulto</label>
+              <div class="connect-row">
+                <input id="route-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="••••">
+                <button id="route-unlock" class="secondary" type="button">Desbloquear</button>
+              </div>
+              <p class="hint" id="route-adult-status">🔒 Bloqueado.</p>
+              <label class="toggle"><input id="route-confirm" type="checkbox"> Soy un adulto, el área está despejada y estoy junto al interruptor</label>
+            </div>
+            <div class="button-row">
+              <button id="route-run" class="primary" type="button" disabled>🚀 Recorrer ruta</button>
+            </div>
+            <p class="hint" id="route-result" role="status"></p>
+          </div>
+        </div>
+      </div>
+      <div class="card narration">
+        <h2>¿Cómo sabe el robot dónde está?</h2>
+        <ol class="events static-events">
+          <li class="event"><details open><summary><span class="tag">Mapa guardado</span> El mapa ya está hecho</summary><p>En lugar de mapear otra vez, el robot carga un mapa que guardó antes con SLAM. Las paredes ya son conocidas.</p></details></li>
+          <li class="event"><details><summary><span class="tag">AMCL</span> Localización con partículas</summary><p>AMCL imagina cientos de posibles posiciones del robot (partículas) y se queda con las que mejor explican lo que mide el LiDAR. Por eso primero le dices dónde está aproximadamente.</p></details></li>
+          <li class="event"><details><summary><span class="tag">Seguimiento</span> Tramos de 30 cm</summary><p>El robot gira hacia el siguiente punto de tu ruta y avanza tramos de 30 cm. Después de cada tramo revisa su posición en el mapa y corrige el rumbo.</p></details></li>
+          <li class="event"><details><summary><span class="tag">LiDAR</span> Seguridad</summary><p>Si algo aparece a menos de 42 cm enfrente, espera a que se quite; a 30 cm al frente o 20 cm a los lados se detiene en seco. ALTO lo frena siempre.</p></details></li>
+        </ol>
+      </div>
+    </section>
+
     <section id="tab-eyes" class="panel">
       <div class="eyes-layout">
         <div class="card">
@@ -282,5 +365,6 @@
   <script src="mission.js"></script>
   <script src="app.js"></script>
   <script src="mission-ui.js"></script>
+  <script src="routes-ui.js"></script>
 </body>
 </html>

@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
 import cv2
 import rclpy
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
 from interfaces.msg import ObjectsInfo
 from nav_msgs.msg import OccupancyGrid, Odometry
 from rclpy.duration import Duration
@@ -31,6 +31,7 @@ from std_msgs.msg import UInt16
 from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
 
+import pap_navigation as nav
 from slam2_artifacts import project_detection, write_slam2_artifacts
 
 
@@ -58,6 +59,15 @@ MIN_INSPECTION_BATTERY_MV = MIN_MOTION_BATTERY_MV
 MAP_DIRECTORY = "/var/lib/pap-robot/maps"
 CAPTURE_DIRECTORY = "/var/lib/pap-robot/captures"
 MATLAB_VIEWER_PATH = "/opt/pap-robot/pap_slam2_viewer.m"
+# Modo de pap-slam.service: "slam" (mapear) o "localization" (mapa guardado + AMCL).
+NAV_MODE_FILE = "/var/lib/pap-robot/nav_mode.json"
+ROUTE_DIRECTORY = "/var/lib/pap-robot/routes"
+ROUTE_TIMEOUT_S = 900
+ROUTE_SPEED_MPS = 0.10
+ROUTE_START_MAX_M = 0.60
+ROUTE_BLOCKED_RETRIES = 4
+# La app debe confirmar que sigue conectada; sin latido, la ruta se detiene.
+ROUTE_HEARTBEAT_S = 5.0
 MAP_PREVIEW_MAX_PX = 1200
 EXPLORE_MIN_SECONDS = 60
 EXPLORE_MAX_SECONDS = 900
@@ -68,13 +78,15 @@ EXPLORE_SEGMENT_M = 0.10
 EXPLORE_SPEED_MPS = 0.08
 # Con espacio libre amplio el robot avanza tramos más largos y rápidos; cerca de
 # obstáculos vuelve al tramo corto original. Los paros duros no cambian.
-EXPLORE_OPEN_FRONT_M = 1.00
+# Masa medida 3.2 kg con centro de gravedad a 45 mm: estable a 0.15 m/s, el
+# máximo que ya permite move(). Tramos largos sólo con mucho espacio libre.
+EXPLORE_OPEN_FRONT_M = 1.20
 EXPLORE_OPEN_SIDE_M = 0.45
-EXPLORE_OPEN_SEGMENT_M = 0.30
-EXPLORE_OPEN_SPEED_MPS = 0.13
-EXPLORE_MID_FRONT_M = 0.70
-EXPLORE_MID_SEGMENT_M = 0.20
-EXPLORE_MID_SPEED_MPS = 0.10
+EXPLORE_OPEN_SEGMENT_M = 0.40
+EXPLORE_OPEN_SPEED_MPS = 0.15
+EXPLORE_MID_FRONT_M = 0.80
+EXPLORE_MID_SEGMENT_M = 0.25
+EXPLORE_MID_SPEED_MPS = 0.12
 EXPLORE_TURN_SPEED_RPS = 0.30
 EXPLORE_HEADING_TOLERANCE_DEG = 12.0
 EXPLORE_LOOKAHEAD_M = 0.40
@@ -175,9 +187,18 @@ class JetAutoBridge(Node):
         self.exploration_started = 0.0
         self.exploration_travelled = 0.0
         self.exploration_last_result = None
+        self.route_active = False
+        self.route_waypoints = []
+        self.route_index = 0
+        self.route_started = 0.0
+        self.route_travelled = 0.0
+        self.route_trace = []
+        self.route_result = None
+        self.route_heartbeat = 0.0
         self.last_stop_reason = "inicio"
 
         self.cmd_pub = self.create_publisher(Twist, "/controller/cmd_vel", 1)
+        self.initial_pose_pub = self.create_publisher(PoseWithCovarianceStamped, "/initialpose", 1)
         self.create_subscription(Odometry, "/odom", self._on_odom, 10)
         self.create_subscription(Odometry, "/odom_raw", self._on_motion_odom, 10)
         self.create_subscription(LaserScan, "/scan", self._on_scan, qos_profile_sensor_data)
@@ -528,6 +549,8 @@ class JetAutoBridge(Node):
                 "minimum_battery_mv": MIN_MOTION_BATTERY_MV,
                 "minimum_battery_percent": BATTERY_MIN_PERCENT,
                 "last_stop_reason": self.last_stop_reason,
+                "route_active": self.route_active,
+                "nav_mode": nav.read_mode(NAV_MODE_FILE)["mode"],
             }
             if odom is not None:
                 p = odom.pose.pose.position
@@ -886,16 +909,14 @@ class JetAutoBridge(Node):
         p = transform.transform.translation
         return float(p.x), float(p.y), yaw_from_quaternion(transform.transform.rotation)
 
-    def _reset_slam_session(self):
-        """Start every autonomous exploration with a new SLAM pose graph.
+    @staticmethod
+    def _is_mapping_launch(command):
+        """El proceso ros2 launch de pap-slam.service, en modo SLAM o de localización."""
+        return ("ros2 launch slam_toolbox online_" in command
+                or "ros2 launch /opt/pap-robot/pap_localization.launch.py" in command)
 
-        Saved map files are preserved. Only the in-memory graph and the RGB-D
-        point cloud used by the next mission are reset, so a bad or completed
-        previous map cannot make a new mission stop immediately.
-        """
-        if not RESET_SLAM_ON_EXPLORE:
-            return
-        self.stop("reinicio de sesión SLAM", cancel_mission=False)
+    def _kill_mapping_process(self):
+        """Termina el ros2 launch de pap-slam.service; systemd lo relanza en el modo actual."""
         # Both this bridge and SLAM run as the unprivileged ``ubuntu`` service
         # account. Signal only that account's exact ROS launch process; systemd
         # then restarts pap-slam.service under its existing Restart policy. This
@@ -913,7 +934,7 @@ class JetAutoBridge(Node):
                     command = stream.read().replace(b"\0", b" ").decode("utf-8", "replace")
             except (FileNotFoundError, PermissionError, ProcessLookupError):
                 continue
-            if "ros2 launch slam_toolbox online_sync_launch.py" in command:
+            if self._is_mapping_launch(command):
                 slam_pids.append(pid)
         if not slam_pids:
             raise RuntimeError("No se encontró el proceso de lanzamiento de SLAM")
@@ -926,6 +947,18 @@ class JetAutoBridge(Node):
                 os.kill(pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+
+    def _reset_slam_session(self, force=False):
+        """Start every autonomous exploration with a new SLAM pose graph.
+
+        Saved map files are preserved. Only the in-memory graph and the RGB-D
+        point cloud used by the next mission are reset, so a bad or completed
+        previous map cannot make a new mission stop immediately.
+        """
+        if not RESET_SLAM_ON_EXPLORE and not force:
+            return
+        self.stop("reinicio de sesión SLAM", cancel_mission=False)
+        self._kill_mapping_process()
 
         # Discard any latched message from the process that just stopped and
         # wait for a map produced by the fresh slam_toolbox process.
@@ -1093,12 +1126,18 @@ class JetAutoBridge(Node):
         if battery_mv is None or battery_mv < MIN_INSPECTION_BATTERY_MV:
             raise RuntimeError("Se requiere más de 10%% de batería (%.2f V) para iniciar el mapeo autónomo" % (MIN_INSPECTION_BATTERY_MV / 1000.0))
         self._motion_precheck()
+        if self.route_active:
+            raise RuntimeError("Hay una ruta en curso; detenla antes de explorar")
         if armed_remaining < duration_s + 10:
             raise RuntimeError(
                 "El armado restante debe superar %d segundos para este mapeo" % (duration_s + 10)
             )
 
-        self._reset_slam_session()
+        if nav.read_mode(NAV_MODE_FILE)["mode"] != "slam":
+            nav.write_mode(NAV_MODE_FILE, "slam")
+            self._reset_slam_session(force=True)
+        else:
+            self._reset_slam_session()
 
         vision_active = False
         vision_warning = None
@@ -1320,6 +1359,233 @@ class JetAutoBridge(Node):
                 "trace": [[round(x, 3), round(y, 3)] for x, y in trace],
                 "last_result": self.exploration_last_result,
             }
+
+    # --- Mapas guardados y rutas -------------------------------------------------
+    def maps_list(self):
+        maps = nav.list_maps(MAP_DIRECTORY)
+        for item in maps:
+            item["has_default_route"] = nav.load_route(ROUTE_DIRECTORY, item["name"]) is not None
+        return {"ok": True, "maps": maps[:60], "active": self.nav_status()}
+
+    def map_image(self, name):
+        gray, meta = nav.load_map_gray(MAP_DIRECTORY, name)
+        ok, encoded = cv2.imencode(".png", gray)
+        if not ok:
+            raise RuntimeError("No se pudo codificar el mapa")
+        return {
+            "ok": True,
+            "name": name,
+            "width": int(gray.shape[1]),
+            "height": int(gray.shape[0]),
+            "resolution_m": meta["resolution"],
+            "origin": meta["origin"],
+            "png_base64": base64.b64encode(encoded.tobytes()).decode("ascii"),
+            "default_route": nav.load_route(ROUTE_DIRECTORY, name),
+        }
+
+    def nav_status(self):
+        mode = nav.read_mode(NAV_MODE_FILE)
+        try:
+            x, y, yaw = self._map_pose()
+            pose = {"x_m": round(x, 3), "y_m": round(y, 3), "yaw_rad": round(yaw, 3)}
+        except RuntimeError:
+            pose = None
+        active_map = os.path.basename(mode["map"])[:-5] if mode.get("map") else None
+        with self.state_lock:
+            map_ready = self.map_msg is not None and self._fresh(self.map_time, 10.0)
+        return {"ok": True, "mode": mode["mode"], "map": active_map, "map_ready": map_ready,
+                "localized": pose is not None, "pose": pose}
+
+    def set_nav_mode(self, mode, map_name=None):
+        if self.route_active or self.exploration_active:
+            raise RuntimeError("Termina la ruta o exploración actual antes de cambiar de modo")
+        if mode == "localization":
+            if not nav.map_name_ok(map_name):
+                raise ValueError("Nombre de mapa inválido")
+            path = os.path.join(MAP_DIRECTORY, map_name + ".yaml")
+            if not os.path.isfile(path):
+                raise RuntimeError("No existe el mapa " + map_name)
+            nav.write_mode(NAV_MODE_FILE, "localization", path)
+        elif mode == "slam":
+            nav.write_mode(NAV_MODE_FILE, "slam")
+        else:
+            raise ValueError("Modo desconocido")
+        self.stop("cambio de modo de mapeo", cancel_mission=False)
+        self._kill_mapping_process()
+        with self.state_lock:
+            self.map_msg = None
+            self.map_time = 0.0
+        deadline = time.monotonic() + 40.0
+        while time.monotonic() < deadline:
+            with self.state_lock:
+                if self.map_msg is not None:
+                    return self.nav_status()
+            time.sleep(0.25)
+        raise RuntimeError("El mapa no se publicó después de cambiar de modo")
+
+    def set_initial_pose(self, x, y, yaw):
+        if nav.read_mode(NAV_MODE_FILE)["mode"] != "localization":
+            raise RuntimeError("Primero carga un mapa guardado")
+        x, y, yaw = float(x), float(y), float(yaw)
+        if not all(math.isfinite(v) for v in (x, y, yaw)):
+            raise ValueError("Pose inválida")
+        with self.state_lock:
+            msg_map = self.map_msg
+        if msg_map is not None:
+            grid = nav.Grid.from_msg(msg_map)
+            if grid.kind(*grid.to_cell(x, y)) != "free":
+                raise RuntimeError("Esa posición no es espacio libre en el mapa")
+        msg = PoseWithCovarianceStamped()
+        msg.header.frame_id = "map"
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.pose.pose.position.x = x
+        msg.pose.pose.position.y = y
+        msg.pose.pose.orientation.z = math.sin(yaw / 2.0)
+        msg.pose.pose.orientation.w = math.cos(yaw / 2.0)
+        covariance = [0.0] * 36
+        covariance[0] = covariance[7] = 0.25 ** 2
+        covariance[35] = math.radians(15) ** 2
+        msg.pose.covariance = covariance
+        for _ in range(3):
+            self.initial_pose_pub.publish(msg)
+            time.sleep(0.1)
+        return {"ok": True, "x_m": x, "y_m": y, "yaw_rad": yaw}
+
+    def route_get(self, map_name):
+        return {"ok": True, "route": nav.load_route(ROUTE_DIRECTORY, map_name)}
+
+    def route_save(self, map_name, name, points):
+        if not os.path.isfile(os.path.join(MAP_DIRECTORY, str(map_name) + ".yaml")):
+            raise RuntimeError("No existe el mapa " + str(map_name))
+        waypoints = nav.prepare_route(points) if isinstance(points, list) and points else points
+        gray, meta = nav.load_map_gray(MAP_DIRECTORY, map_name)
+        grid = nav.Grid(nav.gray_to_occupancy(gray), meta["resolution"], meta["origin"]["x_m"],
+                        meta["origin"]["y_m"], meta["origin"]["yaw_rad"])
+        errors = nav.validate_route(waypoints, grid)
+        if errors:
+            raise ValueError(errors[0])
+        nav.save_route(ROUTE_DIRECTORY, map_name, name, waypoints)
+        return {"ok": True, "points": len(waypoints)}
+
+    def route_heartbeat(self):
+        self.route_heartbeat = time.monotonic()
+        return {"ok": True, "active": self.route_active}
+
+    def route_status(self):
+        with self.state_lock:
+            return {
+                "ok": True,
+                "active": self.route_active,
+                "index": self.route_index,
+                "total": len(self.route_waypoints),
+                "elapsed_s": round(time.monotonic() - self.route_started, 1) if self.route_active else None,
+                "travelled_m": round(self.route_travelled, 2),
+                "waypoints": [[round(x, 3), round(y, 3)] for x, y in self.route_waypoints],
+                "trace": [[round(x, 3), round(y, 3)] for x, y in self.route_trace[-800:]],
+                "result": self.route_result,
+            }
+
+    def route_run(self, points):
+        """Valida la ruta contra el mapa cargado y la recorre en segundo plano."""
+        with self.state_lock:
+            if self.route_active or self.exploration_active:
+                raise RuntimeError("Ya hay una ruta o exploración en curso")
+            msg = self.map_msg
+            map_fresh = self._fresh(self.map_time, 10.0)
+        if nav.read_mode(NAV_MODE_FILE)["mode"] != "localization":
+            raise RuntimeError("Primero carga un mapa guardado para navegar")
+        if msg is None or not map_fresh:
+            raise RuntimeError("No hay un mapa cargado reciente")
+        self._motion_precheck()
+        if not isinstance(points, list) or len(points) < 2:
+            raise ValueError("Dibuja una ruta de al menos dos puntos")
+        waypoints = nav.prepare_route(points)
+        errors = nav.validate_route(waypoints, nav.Grid.from_msg(msg))
+        if errors:
+            raise ValueError(errors[0])
+        x, y, _ = self._map_pose()
+        if math.hypot(waypoints[0][0] - x, waypoints[0][1] - y) > ROUTE_START_MAX_M:
+            raise RuntimeError("El robot está a más de %.0f cm del inicio de la ruta" % (ROUTE_START_MAX_M * 100))
+        with self.state_lock:
+            self.route_active = True
+            self.route_waypoints = [(float(a), float(b)) for a, b in waypoints]
+            self.route_index = 0
+            self.route_started = time.monotonic()
+            self.route_travelled = 0.0
+            self.route_trace = [(x, y)]
+            self.route_result = None
+        self.route_heartbeat = time.monotonic()
+        self.mission_cancel.clear()
+        threading.Thread(target=self._route_worker, daemon=True).start()
+        return {"ok": True, "started": True, "waypoints": len(waypoints)}
+
+    def _route_worker(self):
+        finish, completed = "ruta terminada", False
+        blocked = 0
+        try:
+            while True:
+                if self.mission_cancel.is_set():
+                    finish = "cancelada por una orden de paro"
+                    break
+                if time.monotonic() - self.route_heartbeat > ROUTE_HEARTBEAT_S:
+                    finish = "se perdió la conexión con la app"
+                    break
+                if time.monotonic() - self.route_started > ROUTE_TIMEOUT_S:
+                    finish = "tiempo máximo de ruta alcanzado"
+                    break
+                self._motion_precheck()
+                pose = self._map_pose()
+                with self.state_lock:
+                    last = self.route_trace[-1] if self.route_trace else None
+                    if last is None or math.hypot(last[0] - pose[0], last[1] - pose[1]) > 0.03:
+                        self.route_trace.append((pose[0], pose[1]))
+                    waypoints = list(self.route_waypoints)
+                    index = self.route_index
+                front = self._sector_clearance(0, 25)
+                action, value, index = nav.next_route_action(pose, waypoints, index, front, FRONT_MANEUVER_M)
+                with self.state_lock:
+                    self.route_index = index
+                if action == "done":
+                    completed = True
+                    break
+                if action == "blocked":
+                    blocked += 1
+                    if blocked > ROUTE_BLOCKED_RETRIES:
+                        finish = value
+                        break
+                    time.sleep(1.5)  # una persona puede quitarse del camino
+                    continue
+                blocked = 0
+                if action == "turn":
+                    self.turn(value, speed_rps=EXPLORE_TURN_SPEED_RPS)
+                    continue
+                segment = min(value, max(0.0, front - FRONT_HARD_STOP_M))
+                if segment < 0.03:
+                    blocked += 1
+                    time.sleep(1.0)
+                    continue
+                try:
+                    moved = self.move(segment, speed_mps=ROUTE_SPEED_MPS)
+                except RuntimeError as exc:
+                    if "Obstáculo" not in str(exc):
+                        raise
+                    blocked += 1
+                    continue
+                with self.state_lock:
+                    self.route_travelled += abs(float(moved.get("distance_measured_m", segment)))
+        except Exception as exc:
+            finish = str(exc)
+        finally:
+            self.stop("ruta finalizada", cancel_mission=False)
+            with self.state_lock:
+                self.route_active = False
+                self.route_result = {
+                    "completed": completed,
+                    "finish_reason": "ruta completada" if completed else finish,
+                    "travelled_m": round(self.route_travelled, 2),
+                    "duration_s": round(time.monotonic() - self.route_started, 1),
+                }
+            self.get_logger().info("Ruta finalizada: %s" % self.route_result["finish_reason"])
 
     def map_status(self):
         with self.state_lock:
@@ -1600,6 +1866,24 @@ class ApiHandler(BaseHTTPRequestHandler):
             self._send(200, BRIDGE.map_status())
         elif self.path == "/explore/status":
             self._send(200, BRIDGE.exploration_status())
+        elif self.path == "/maps":
+            self._send(200, BRIDGE.maps_list())
+        elif self.path.startswith("/maps/"):
+            try:
+                self._send(200, BRIDGE.map_image(self.path[len("/maps/"):]))
+            except (ValueError, FileNotFoundError) as exc:
+                self._send(404, {"ok": False, "error": str(exc)})
+            except Exception as exc:
+                self._send(503, {"ok": False, "error": str(exc)})
+        elif self.path == "/nav/status":
+            self._send(200, BRIDGE.nav_status())
+        elif self.path == "/route/status":
+            self._send(200, BRIDGE.route_status())
+        elif self.path.startswith("/routes/"):
+            try:
+                self._send(200, BRIDGE.route_get(self.path[len("/routes/"):]))
+            except ValueError as exc:
+                self._send(404, {"ok": False, "error": str(exc)})
         elif self.path == "/map/live":
             try:
                 self._send(200, BRIDGE.map_live())
@@ -1635,6 +1919,16 @@ class ApiHandler(BaseHTTPRequestHandler):
                     body.get("duration_s", EXPLORE_DEFAULT_SECONDS),
                     body.get("max_distance_m", EXPLORE_DEFAULT_DISTANCE_M),
                 )
+            elif self.path == "/nav/mode":
+                result = BRIDGE.set_nav_mode(body["mode"], body.get("map"))
+            elif self.path == "/nav/initial_pose":
+                result = BRIDGE.set_initial_pose(body["x_m"], body["y_m"], body["yaw_rad"])
+            elif self.path.startswith("/routes/"):
+                result = BRIDGE.route_save(self.path[len("/routes/"):], body.get("name", "Ruta"), body["points"])
+            elif self.path == "/route/run":
+                result = BRIDGE.route_run(body["points"])
+            elif self.path == "/route/heartbeat":
+                result = BRIDGE.route_heartbeat()
             elif self.path == "/search/local":
                 result = BRIDGE.search_local(body["target"])
             elif self.path == "/search/forward":

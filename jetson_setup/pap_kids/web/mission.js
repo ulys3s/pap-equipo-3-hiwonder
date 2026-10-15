@@ -79,7 +79,8 @@ function clearanceCells(grid) {
 }
 
 // Motivo en español si el punto no sirve como destino; null si es válido.
-function pointProblem(grid, x, y) {
+function pointProblem(grid, x, y, clearanceM) {
+  const clear = clearanceM == null ? ROBOT_CLEARANCE_M : clearanceM;
   if (!Number.isFinite(x) || !Number.isFinite(y)) return "Coordenadas inválidas.";
   if (!grid) return "Todavía no hay mapa.";
   const { col, row } = worldToCell(grid, x, y);
@@ -88,8 +89,8 @@ function pointProblem(grid, x, y) {
   if (kind === "occupied") return "Ahí hay una pared u obstáculo: el LiDAR lo detectó.";
   if (kind === "unknown") return "Zona desconocida: el robot todavía no la ha explorado.";
   const field = clearanceField(grid);
-  if (field[row * grid.width + col] < clearanceCells(grid)) {
-    return "Muy cerca de una pared: el robot necesita 25 cm de margen.";
+  if (field[row * grid.width + col] < Math.ceil(clear / grid.resolution)) {
+    return "Muy cerca de una pared: el robot necesita " + Math.round(clear * 100) + " cm de margen.";
   }
   return null;
 }
@@ -453,6 +454,66 @@ function interruptSimulation(sim, reason) {
   return sim;
 }
 
+// --- Rutas dibujadas sobre un mapa guardado --------------------------------------
+const ROUTE_CLEARANCE_M = 0.20;   // huella medida 300 mm -> 15 cm + 5 cm de margen
+const ROUTE_MAX_POINTS = 200;
+const ROUTE_MAX_LENGTH_M = 40;
+const ROUTE_SEGMENT_M = 0.30;
+
+function simplifyRoute(points, tolerance) {
+  const tol = tolerance == null ? 0.04 : tolerance;
+  if (points.length < 3) return points.slice();
+  const [ax, ay] = points[0], [bx, by] = points[points.length - 1];
+  const seg = Math.hypot(bx - ax, by - ay);
+  let best = -1, index = 0;
+  for (let i = 1; i < points.length - 1; i++) {
+    const [px, py] = points[i];
+    const d = seg < 1e-9 ? Math.hypot(px - ax, py - ay) : Math.abs((bx - ax) * (ay - py) - (ax - px) * (by - ay)) / seg;
+    if (d > best) { best = d; index = i; }
+  }
+  if (best <= tol) return [points[0], points[points.length - 1]];
+  const left = simplifyRoute(points.slice(0, index + 1), tol);
+  return left.slice(0, -1).concat(simplifyRoute(points.slice(index), tol));
+}
+
+function resampleRoute(points, maxStep) {
+  const step = maxStep || ROUTE_SEGMENT_M;
+  const out = [points[0].slice()];
+  for (let i = 1; i < points.length; i++) {
+    const [ax, ay] = points[i - 1], [bx, by] = points[i];
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / step));
+    for (let k = 1; k <= n; k++) out.push([ax + (bx - ax) * k / n, ay + (by - ay) * k / n]);
+  }
+  return out;
+}
+
+function routeLength(points) {
+  let d = 0;
+  for (let i = 1; i < points.length; i++) d += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+  return d;
+}
+
+// Primer problema de la ruta o null. Muestrea cada tramo a la resolución del mapa.
+function routeProblem(grid, points) {
+  if (!Array.isArray(points) || points.length < 2) return { text: "Dibuja una ruta de al menos dos puntos." };
+  if (points.length > ROUTE_MAX_POINTS) return { text: "La ruta tiene demasiados puntos." };
+  if (!points.every((p) => Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === "number" && Number.isFinite(v)))) {
+    return { text: "La ruta tiene coordenadas inválidas." };
+  }
+  if (routeLength(points) > ROUTE_MAX_LENGTH_M) return { text: "La ruta mide más de 40 m." };
+  if (!grid) return { text: "No hay mapa cargado." };
+  for (let i = 1; i < points.length; i++) {
+    const [ax, ay] = points[i - 1], [bx, by] = points[i];
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / grid.resolution));
+    for (let k = 0; k <= n; k++) {
+      const x = ax + (bx - ax) * k / n, y = ay + (by - ay) * k / n;
+      const problem = pointProblem(grid, x, y, ROUTE_CLEARANCE_M);
+      if (problem) return { text: "Tramo " + i + ": " + problem, x, y, segment: i };
+    }
+  }
+  return null;
+}
+
 // Distancia aproximada (m) desde (x, y) a la celda ocupada/desconocida más cercana.
 function nearestObstacle(grid, x, y) {
   const { col, row } = worldToCell(grid, x, y);
@@ -466,5 +527,6 @@ if (typeof module !== "undefined") {
     worldToCell, cellToWorld, cellClass, pointProblem, emptyMission, defaultAction, validateAction,
     validateMission, parseMissionJson, missionToJson, relabel, planPath, planMission, pathLength,
     createSimulation, stepSimulation, interruptSimulation, simProgress, nearestObstacle,
+    simplifyRoute, resampleRoute, routeLength, routeProblem, ROUTE_CLEARANCE_M,
   };
 }

@@ -28,6 +28,8 @@ jobs:
             jetson_setup/pap_kids/pap_kids_server.py \
             jetson_setup/pap_kids/build_standalone.py \
             jetson_setup/pap_kids/mission_rules.py \
+            jetson_setup/pap_robot/pap_navigation.py \
+            jetson_setup/pap_robot/pap_localization.launch.py \
             jetson_setup/pap_slam_offline/pap_explorar_slam.py
 
       - name: Probar app PAP Kids sin robot
@@ -35,6 +37,11 @@ jobs:
           python jetson_setup/pap_kids/test_pap_kids_server.py
           node jetson_setup/pap_kids/test_mission.js
           python jetson_setup/pap_kids/build_standalone.py
+
+      - name: Probar navegación por rutas sin robot
+        run: |
+          python -m pip install --quiet numpy opencv-python-headless
+          python jetson_setup/pap_robot/test_navigation.py
 
       - name: Validar Bash
         run: |

@@ -7,6 +7,7 @@ responde 404. Con --demo genera datos simulados y no necesita ROS ni el robot.
 """
 
 import argparse
+import re
 import json
 import math
 import mimetypes
@@ -92,8 +93,39 @@ class DemoRobot:
                 self.truth[i][j] = 0  # un librero junto a la pared
         self.known = [[False] * n for _ in range(n)]
         self.trace = []
+        # Navegación simulada sobre el mapa guardado "mapa_demo".
+        self.nav_mode = "slam"
+        self.fixed_pose = None
+        self.route = None
+        self.route_result = None
+        self.default_route = None
+
+    ROUTE_SPEED = 0.15
+
+    def _route_pose(self):
+        points, started = self.route
+        travel = (time.monotonic() - started) * self.ROUTE_SPEED
+        for a, b in zip(points, points[1:]):
+            seg = math.hypot(b[0] - a[0], b[1] - a[1])
+            if travel <= seg:
+                t = travel / seg if seg else 1.0
+                return a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, math.atan2(b[1] - a[1], b[0] - a[0]), False
+            travel -= seg
+        a, b = points[-2], points[-1]
+        return b[0], b[1], math.atan2(b[1] - a[1], b[0] - a[0]), True
 
     def pose(self):
+        if self.route is not None:
+            x, y, yaw, done = self._route_pose()
+            if done:
+                length = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(self.route[0], self.route[0][1:]))
+                self.route_result = {"completed": True, "finish_reason": "ruta completada",
+                                     "travelled_m": round(length, 2), "duration_s": round(length / self.ROUTE_SPEED, 1)}
+                self.fixed_pose = (x, y, yaw)
+                self.route = None
+            return x, y, yaw
+        if self.fixed_pose is not None:
+            return self.fixed_pose
         t = time.monotonic() - self.start
         angle = t * 0.12
         x = 3.0 + 1.6 * math.cos(angle)
@@ -142,6 +174,80 @@ class DemoRobot:
             "robot": {"x_m": round(x, 3), "y_m": round(y, 3), "yaw_rad": round(yaw, 3)},
         }
 
+    # --- Navegación simulada ---------------------------------------------------
+    def full_grid_png(self):
+        n = self.SIZE
+        rows = [self.truth[i] for i in reversed(range(n))]
+        return base64.b64encode(png_gray(n, n, rows)).decode("ascii")
+
+    def nav_status(self):
+        x, y, yaw = self.pose()
+        localized = self.nav_mode == "localization" and self.fixed_pose is not None or self.route is not None
+        return {"ok": True, "demo": True, "mode": self.nav_mode,
+                "map": "mapa_demo" if self.nav_mode == "localization" else None, "map_ready": True,
+                "localized": bool(localized),
+                "pose": {"x_m": round(x, 3), "y_m": round(y, 3), "yaw_rad": round(yaw, 3)} if localized else None}
+
+    def maps_list(self):
+        return {"ok": True, "demo": True, "active": self.nav_status(),
+                "maps": [{"name": "mapa_demo", "resolution_m": self.RESOLUTION, "modified": 0,
+                          "has_default_route": self.default_route is not None}]}
+
+    def map_image(self, name):
+        if name != "mapa_demo":
+            raise FileNotFoundError("No existe el mapa " + name)
+        return {"ok": True, "demo": True, "name": name, "width": self.SIZE, "height": self.SIZE,
+                "resolution_m": self.RESOLUTION, "origin": {"x_m": 0.0, "y_m": 0.0, "yaw_rad": 0.0},
+                "png_base64": self.full_grid_png(), "default_route": self.default_route}
+
+    def set_nav_mode(self, mode, map_name):
+        if mode == "localization" and map_name != "mapa_demo":
+            raise ValueError("No existe el mapa " + str(map_name))
+        if mode not in ("slam", "localization"):
+            raise ValueError("Modo desconocido")
+        self.nav_mode = mode
+        self.fixed_pose = None
+        self.route = None
+        if mode == "localization":
+            self.known = [[True] * self.SIZE for _ in range(self.SIZE)]
+        return self.nav_status()
+
+    def set_initial_pose(self, x, y, yaw):
+        if self.nav_mode != "localization":
+            raise RuntimeError("Primero carga un mapa guardado")
+        self.fixed_pose = (float(x), float(y), float(yaw))
+        return {"ok": True, "demo": True}
+
+    def route_run(self, points):
+        self.route_trace = []
+        if self.nav_mode != "localization" or self.fixed_pose is None:
+            raise RuntimeError("Carga un mapa y ubica al robot antes de recorrer la ruta")
+        x, y, _ = self.fixed_pose
+        if math.hypot(points[0][0] - x, points[0][1] - y) > 0.6:
+            raise RuntimeError("El robot está a más de 60 cm del inicio de la ruta")
+        self.route_result = None
+        self.route = ([list(p) for p in points], time.monotonic())
+        return {"ok": True, "demo": True, "started": True, "waypoints": len(points)}
+
+    def route_status(self):
+        active = self.route is not None
+        x, y, _ = self.pose()
+        if self.route is not None:
+            self.route_trace = getattr(self, "route_trace", [])
+            self.route_trace.append([round(x, 3), round(y, 3)])
+        return {"ok": True, "demo": True, "active": self.route is not None,
+                "waypoints": self.route[0] if self.route else [],
+                "trace": getattr(self, "route_trace", [])[-800:], "result": self.route_result,
+                "travelled_m": 0.0, "index": 0, "total": 0,
+                "elapsed_s": round(time.monotonic() - self.route[1], 1) if self.route else None}
+
+    def route_stop(self):
+        if self.route is not None:
+            x, y, yaw, _ = self._route_pose()
+            self.fixed_pose = (x, y, yaw)
+            self.route = None
+            self.route_result = {"completed": False, "finish_reason": "cancelada por una orden de paro"}
+
     def explore_status(self):
         cycle = (time.monotonic() - self.start) % 150
         active = cycle < 120
@@ -179,6 +285,7 @@ class DemoRobot:
 # que todavía no existe. Mientras sea False, /api/mission/start sólo verifica
 # requisitos y nunca envía órdenes de movimiento.
 REAL_MISSIONS_ENABLED = False
+NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 MAX_BODY_BYTES = 16384
 
 
@@ -244,6 +351,7 @@ class KidsHandler(BaseHTTPRequestHandler):
         if path == "/api/explore/status":
             return self._send(200, robot.explore_status())
         if path == "/api/stop":
+            robot.route_stop()
             return self._send(200, {"ok": True, "demo": True, "stopped": True})
         if path == "/api/camera.jpg":
             with open(os.path.join(WEB_DIRECTORY, "demo-camera.svg"), "rb") as stream:
@@ -376,6 +484,124 @@ class KidsHandler(BaseHTTPRequestHandler):
                                     "error": "Requisitos cumplidos, pero la navegación real a puntos aún no está habilitada."})
         return self._send(501, {"ok": False, "error": "No implementado."})
 
+    # --- Rutas sobre mapas guardados ---------------------------------------------
+    def _bridge_post(self, target, payload, timeout):
+        data = json.dumps(payload).encode("utf-8")
+        request = urllib.request.Request(BRIDGE_URL + target, data=data, method="POST")
+        request.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return self._send(response.status, response.read())
+        except urllib.error.HTTPError as exc:
+            return self._send(exc.code, exc.read() or b"{}")
+        except (urllib.error.URLError, OSError) as exc:
+            return self._send(502, {"ok": False, "error": "La API del robot no responde: %s" % exc})
+
+    def _demo_call(self, fn, *args):
+        try:
+            return self._send(200, fn(*args))
+        except FileNotFoundError as exc:
+            return self._send(404, {"ok": False, "error": str(exc)})
+        except (ValueError, RuntimeError) as exc:
+            return self._send(409, {"ok": False, "error": str(exc)})
+
+    @staticmethod
+    def _name_from(path, prefix):
+        name = path[len(prefix):]
+        return name if NAME_RE.match(name) and ".." not in name else None
+
+    def _nav(self, method, path):
+        robot = self.demo
+        if method == "GET":
+            if path == "/api/maps":
+                return self._send(200, robot.maps_list()) if robot else self._proxy_get("/maps", 5.0)
+            if path.startswith("/api/maps/"):
+                name = self._name_from(path, "/api/maps/")
+                if not name:
+                    return self._send(404, {"ok": False, "error": "Mapa inválido"})
+                return self._demo_call(robot.map_image, name) if robot else self._proxy_get("/maps/" + name, 8.0)
+            if path == "/api/nav/status":
+                return self._send(200, robot.nav_status()) if robot else self._proxy_get("/nav/status", 3.0)
+            if path == "/api/route/status":
+                return self._send(200, robot.route_status()) if robot else self._proxy_get("/route/status", 3.0)
+            if path.startswith("/api/routes/"):
+                name = self._name_from(path, "/api/routes/")
+                if not name:
+                    return self._send(404, {"ok": False, "error": "Mapa inválido"})
+                if robot:
+                    return self._send(200, {"ok": True, "route": robot.default_route})
+                return self._proxy_get("/routes/" + name, 3.0)
+            return self._send(405, {"ok": False, "error": "Método no permitido"})
+
+        body = self._json_body()
+        if body is None:
+            return self._send(400, {"ok": False, "error": "JSON inválido."})
+        if path == "/api/route/heartbeat":
+            return self._send(200, {"ok": True}) if robot else self._bridge_post("/route/heartbeat", {}, 3.0)
+        # Todo lo que cambia el modo del robot, su pose o lo mueve exige adulto.
+        auth_error = self.adult.check(body.get("token"))
+        if auth_error:
+            return self._send(403, {"ok": False, "error": auth_error})
+
+        def only(*keys):
+            extra = sorted(set(body) - set(keys) - {"token"})
+            return "Campo no permitido: " + ", ".join(extra) if extra else None
+
+        if path == "/api/nav/mode":
+            error = only("mode", "map")
+            if error or body.get("mode") not in ("slam", "localization"):
+                return self._send(400, {"ok": False, "error": error or "Modo desconocido"})
+            if body["mode"] == "localization" and not (isinstance(body.get("map"), str) and NAME_RE.match(body["map"])):
+                return self._send(400, {"ok": False, "error": "Mapa inválido"})
+            payload = {"mode": body["mode"], "map": body.get("map")}
+            return self._demo_call(robot.set_nav_mode, payload["mode"], payload["map"]) if robot \
+                else self._bridge_post("/nav/mode", payload, 50.0)
+        if path == "/api/nav/initial_pose":
+            error = only("x_m", "y_m", "yaw_rad")
+            values = [body.get(k) for k in ("x_m", "y_m", "yaw_rad")]
+            if error or not all(mission_rules._is_number(v) for v in values):
+                return self._send(400, {"ok": False, "error": error or "Pose inválida"})
+            return self._demo_call(robot.set_initial_pose, *values) if robot \
+                else self._bridge_post("/nav/initial_pose", dict(zip(("x_m", "y_m", "yaw_rad"), values)), 5.0)
+        if path.startswith("/api/routes/"):
+            name = self._name_from(path, "/api/routes/")
+            error = only("name", "points") or (None if name else "Mapa inválido")
+            errors = mission_rules.validate_route_points(body.get("points"))
+            if error or errors:
+                return self._send(400, {"ok": False, "error": error or errors[0]})
+            if robot:
+                robot.default_route = {"map": name, "name": str(body.get("name", "Ruta"))[:40], "points": body["points"]}
+                return self._send(200, {"ok": True, "demo": True, "points": len(body["points"])})
+            return self._bridge_post("/routes/" + name, {"name": str(body.get("name", "Ruta"))[:40],
+                                                         "points": body["points"]}, 10.0)
+        if path == "/api/route/run":
+            error = only("confirm", "points")
+            if error:
+                return self._send(400, {"ok": False, "error": error})
+            if body.get("confirm") is not True:
+                return self._send(400, {"ok": False, "error": "Un adulto debe confirmar el inicio de la ruta."})
+            if not self.mission_lock.acquire(blocking=False):
+                return self._send(409, {"ok": False, "error": "Ya hay una solicitud en curso."})
+            try:
+                errors = mission_rules.validate_route_points(body.get("points"), self._current_grid())
+                if errors:
+                    return self._send(400, {"ok": False, "error": errors[0], "errors": errors})
+                if robot:
+                    return self._demo_call(robot.route_run, body["points"])
+                return self._bridge_post("/route/run", {"points": body["points"]}, 15.0)
+            finally:
+                self.mission_lock.release()
+        return self._send(404, {"ok": False, "error": "Ruta inexistente"})
+
+    def _proxy_get(self, target, timeout):
+        try:
+            with urllib.request.urlopen(BRIDGE_URL + target, timeout=timeout) as response:
+                return self._send(response.status, response.read())
+        except urllib.error.HTTPError as exc:
+            return self._send(exc.code, exc.read() or b"{}")
+        except (urllib.error.URLError, OSError) as exc:
+            return self._send(502, {"ok": False, "error": "La API del robot no responde: %s" % exc})
+
     def _route(self, method):
         path = self.path.split("?", 1)[0]
         if path in PROXY_ROUTES:
@@ -383,6 +609,10 @@ class KidsHandler(BaseHTTPRequestHandler):
         if path in ("/api/mission/status", "/api/mission/validate", "/api/mission/start",
                     "/api/adult/unlock", "/api/adult/lock"):
             return self._mission(method, path)
+        if (path in ("/api/maps", "/api/nav/status", "/api/route/status", "/api/nav/mode",
+                     "/api/nav/initial_pose", "/api/route/run", "/api/route/heartbeat")
+                or path.startswith("/api/maps/") or path.startswith("/api/routes/")):
+            return self._nav(method, path)
         if path.startswith("/api/"):
             return self._send(404, {"ok": False, "error": "Ruta inexistente"})
         if method != "GET":

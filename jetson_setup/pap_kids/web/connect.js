@@ -114,6 +114,16 @@ class BrowserDemoRobot {
   elapsed() { return (performance.now() - this.start) / 1000; }
 
   pose() {
+    if (this.route) {
+      const p = this.routePose();
+      if (p.done) {
+        this.routeResult = { completed: true, finish_reason: "ruta completada", travelled_m: p.length, duration_s: p.length / 0.15 };
+        this.fixedPose = [p.x, p.y, p.yaw];
+        this.route = null;
+      }
+      return [p.x, p.y, p.yaw];
+    }
+    if (this.fixedPose) return this.fixedPose.slice();
     const angle = this.elapsed() * 0.12;
     return [3 + 1.6 * Math.cos(angle), 3 + 1.6 * Math.sin(angle), angle + Math.PI / 2];
   }
@@ -222,6 +232,97 @@ class BrowserDemoRobot {
     fail("Ruta inexistente");
   }
 
+  routePose() {
+    const pts = this.route.points;
+    let travel = (performance.now() - this.route.started) / 1000 * 0.15;
+    let length = 0;
+    for (let i = 1; i < pts.length; i++) length += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, ay] = pts[i - 1], [bx, by] = pts[i];
+      const seg = Math.hypot(bx - ax, by - ay);
+      if (travel <= seg) {
+        const t = seg ? travel / seg : 1;
+        return { x: ax + (bx - ax) * t, y: ay + (by - ay) * t, yaw: Math.atan2(by - ay, bx - ax), done: false, length };
+      }
+      travel -= seg;
+    }
+    const [ax, ay] = pts[pts.length - 2], [bx, by] = pts[pts.length - 1];
+    return { x: bx, y: by, yaw: Math.atan2(by - ay, bx - ax), done: true, length };
+  }
+
+  // Navegación simulada sobre "mapa_demo" (mismas reglas que el servidor).
+  navigation(route, options) {
+    const fail = (message) => { const e = new Error(message); e.data = { ok: false, error: message }; throw e; };
+    let body = {};
+    try { body = JSON.parse(options && options.body || "{}"); } catch (e) { fail("JSON inválido."); }
+    this.navMode = this.navMode || "slam";
+    const navStatus = () => {
+      const [x, y, yaw] = this.pose();
+      const localized = this.navMode === "localization" && (!!this.fixedPose || !!this.route);
+      return { ok: true, demo: true, mode: this.navMode, map: this.navMode === "localization" ? "mapa_demo" : null,
+        map_ready: true, localized, pose: localized ? { x_m: x, y_m: y, yaw_rad: yaw } : null };
+    };
+    const needAdult = () => {
+      if (!this.adult || body.token !== this.adult.token || Date.now() >= this.adult.expires) fail("Se necesita el desbloqueo de un adulto.");
+    };
+    if (route === "/api/nav/status") return navStatus();
+    if (route === "/api/maps") {
+      return { ok: true, demo: true, active: navStatus(),
+        maps: [{ name: "mapa_demo", resolution_m: this.resolution, modified: 0, has_default_route: !!this.defaultRoute }] };
+    }
+    if (route.startsWith("/api/maps/")) {
+      if (decodeURIComponent(route.slice(10)) !== "mapa_demo") fail("No existe el mapa.");
+      const saved = this.known;
+      this.known = new Uint8Array(this.size * this.size).fill(1);
+      const live = this.mapLive();
+      if (this.navMode !== "localization") this.known = saved;
+      return { ok: true, demo: true, name: "mapa_demo", width: live.width, height: live.height, resolution_m: live.resolution_m,
+        origin: live.origin, png_base64: live.png_base64, default_route: this.defaultRoute || null };
+    }
+    if (route === "/api/route/status") {
+      const active = !!this.route;
+      const [x, y] = this.pose();
+      if (this.route) this.routeTrace.push([x, y]);
+      return { ok: true, demo: true, active: !!this.route, waypoints: this.route ? this.route.points : [],
+        trace: (this.routeTrace || []).slice(-800), result: this.routeResult || null, index: 0, total: 0, travelled_m: 0, was_active: active };
+    }
+    if (route.startsWith("/api/routes/")) {
+      if (options && options.method === "POST") {
+        needAdult();
+        if (routeProblem(null, body.points) && routeProblem(null, body.points).text !== "No hay mapa cargado.") fail(routeProblem(null, body.points).text);
+        this.defaultRoute = { map: "mapa_demo", name: String(body.name || "Ruta").slice(0, 40), points: body.points };
+        return { ok: true, demo: true };
+      }
+      return { ok: true, demo: true, route: this.defaultRoute || null };
+    }
+    if (route === "/api/route/heartbeat") return { ok: true };
+    needAdult();
+    if (route === "/api/nav/mode") {
+      if (!["slam", "localization"].includes(body.mode)) fail("Modo desconocido");
+      this.navMode = body.mode;
+      this.fixedPose = null;
+      this.route = null;
+      if (body.mode === "localization") this.known = new Uint8Array(this.size * this.size).fill(1);
+      return navStatus();
+    }
+    if (route === "/api/nav/initial_pose") {
+      if (this.navMode !== "localization") fail("Primero carga un mapa guardado");
+      this.fixedPose = [body.x_m, body.y_m, body.yaw_rad];
+      return { ok: true, demo: true };
+    }
+    if (route === "/api/route/run") {
+      if (body.confirm !== true) fail("Un adulto debe confirmar el inicio de la ruta.");
+      if (this.navMode !== "localization" || !this.fixedPose) fail("Carga un mapa y ubica al robot antes de recorrer la ruta");
+      const [x, y] = this.fixedPose;
+      if (Math.hypot(body.points[0][0] - x, body.points[0][1] - y) > 0.6) fail("El robot está a más de 60 cm del inicio de la ruta");
+      this.routeTrace = [];
+      this.routeResult = null;
+      this.route = { points: body.points, started: performance.now() };
+      return { ok: true, demo: true, started: true };
+    }
+    fail("Ruta inexistente");
+  }
+
   cameraUrl() {
     const el = document.getElementById("demo-camera-data");
     return el ? el.textContent.trim() : "demo-camera.svg";
@@ -233,9 +334,18 @@ class BrowserDemoRobot {
     if (route === "/api/map/live") return this.mapLive();
     if (route === "/api/explore/status") return this.exploreStatus();
     if (route === "/api/see") { await new Promise((r) => setTimeout(r, 700)); return this.see(); }
-    if (route === "/api/stop") return { ok: true, demo: true, stopped: true };
+    if (route === "/api/stop") {
+      if (this.route) {
+        const p = this.routePose();
+        this.fixedPose = [p.x, p.y, p.yaw];
+        this.route = null;
+        this.routeResult = { completed: false, finish_reason: "cancelada por una orden de paro" };
+      }
+      return { ok: true, demo: true, stopped: true };
+    }
     if (route === "/config.json") return { demo: true };
     if (route.startsWith("/api/adult/") || route.startsWith("/api/mission/")) return this.mission(route, options);
+    if (route.startsWith("/api/maps") || route.startsWith("/api/nav/") || route.startsWith("/api/route")) return this.navigation(route, options);
     throw new Error("Ruta inexistente");
   }
 }
