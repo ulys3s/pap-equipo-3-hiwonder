@@ -281,12 +281,41 @@
           <img id="camera" alt="Lo que ve la cámara del robot">
           <p id="camera-error" class="empty" hidden>La cámara está descansando.</p>
         </div>
-        <div class="card">
-          <h2>¿Qué ves, robot?</h2>
-          <p class="hint">La inteligencia artificial (YOLO) busca objetos en la imagen.</p>
-          <button id="see" class="primary" type="button">🔍 Preguntar al robot</button>
+        <div class="card eyes-yolo">
+          <h2>⚡ YOLO: el detector rápido</h2>
+          <p class="hint">Una red neuronal entrenada para reconocer 80 tipos de objetos. En menos de un segundo dice <b>qué</b> ve y <b>dónde</b>, pero no sabe platicar.</p>
+          <button id="see" class="primary" type="button">🔍 ¿Qué ves?</button>
           <ul id="objects" class="objects"></ul>
         </div>
+      </div>
+      <div class="card eyes-ai">
+        <h2>🧠 IA que platica (Ollama)</h2>
+        <p class="hint">Un modelo de lenguaje (<span id="ask-model">qwen3</span>) corre dentro del robot. No ve la foto: lee lo que encontraron YOLO y el LiDAR y te lo explica. Puedes preguntarle a detalle, pero tarda más porque escribe palabra por palabra.</p>
+        <div class="chips" id="ask-chips">
+          <button type="button">¿Qué ves y qué tan lejos está?</button>
+          <button type="button">¿Cuál objeto está más cerca de ti?</button>
+          <button type="button">¿Cómo sabes la distancia?</button>
+          <button type="button">¿En qué eres diferente de YOLO?</button>
+        </div>
+        <ol id="ask-log" class="ask-log" aria-live="polite"></ol>
+        <form id="ask-form" class="ask-form">
+          <label for="ask-input" class="sr-only">Tu pregunta</label>
+          <input id="ask-input" type="text" maxlength="200" autocomplete="off" placeholder="Pregúntale algo al robot…">
+          <button id="ask-send" class="primary" type="submit">Preguntar</button>
+        </form>
+      </div>
+      <div class="card eyes-compare">
+        <h2>🤔 ¿Cuál es la diferencia?</h2>
+        <table>
+          <thead><tr><th></th><th>⚡ YOLO</th><th>🧠 IA de lenguaje</th></tr></thead>
+          <tbody>
+            <tr><th>Qué hace</th><td>Encuentra y nombra objetos en la imagen</td><td>Entiende preguntas y responde con frases</td></tr>
+            <tr><th>Velocidad</th><td>Muy rápido (menos de 1 s)</td><td>Lento (varios segundos)</td></tr>
+            <tr><th>¿Ve la foto?</th><td>Sí, cada pixel</td><td>No, lee lo que le cuentan YOLO y el LiDAR</td></tr>
+            <tr><th>¿Platica?</th><td>No, sólo da una lista</td><td>Sí, puedes preguntarle a detalle</td></tr>
+          </tbody>
+        </table>
+        <p class="hint">Trabajan en equipo: YOLO es los ojos y la IA de lenguaje es la voz que explica.</p>
       </div>
     </section>
 
@@ -348,7 +377,7 @@
         </article>
         <article class="card learn">
           <h2>🧠 Inteligencia artificial</h2>
-          <p>YOLO es una red neuronal que aprendió a reconocer personas, sillas, botellas y muchos objetos más viendo miles de fotos.</p>
+          <p>YOLO es una red neuronal que aprendió a reconocer personas, sillas, botellas y muchos objetos más viendo miles de fotos. El modelo de lenguaje aprendió leyendo muchísimos textos: por eso sabe platicar, aunque no ve.</p>
         </article>
         <article class="card learn">
           <h2>🛞 Ruedas mecanum</h2>

@@ -13,6 +13,7 @@ from http.server import ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pap_kids_server as kids  # noqa: E402
 import mission_rules  # noqa: E402
+import ask_ai  # noqa: E402
 
 
 class FakeClock:
@@ -81,6 +82,19 @@ class KidsServerTest(unittest.TestCase):
         payload = json.loads(body)
         self.assertTrue(payload["map_ready"])
         self.assertTrue(payload["png_base64"].startswith("iVBORw0KGgo"))
+
+    def test_ask_demo_answers_from_yolo(self):
+        status, body = self.request("/api/ask", "POST", {"question": "¿Qué ves?"})
+        data = json.loads(body)
+        self.assertEqual(status, 200)
+        self.assertTrue(data["demo"])
+        self.assertIn("YOLO", data["answer"])
+        self.assertTrue(data["objects"])
+
+    def test_ask_validates_question(self):
+        self.assertEqual(self.request("/api/ask", "POST", {"question": ""})[0], 400)
+        self.assertEqual(self.request("/api/ask", "POST", {"question": "x" * 201})[0], 400)
+        self.assertEqual(self.request("/api/ask", "GET")[0], 405)
 
     def test_static_cannot_escape_web_directory(self):
         self.assertEqual(self.request("/../pap_kids_server.py")[0], 404)
@@ -314,6 +328,33 @@ class RouteServerTest(unittest.TestCase):
         self.assertEqual(self.post("/api/routes/mapa_demo", {"token": token, "name": "Vuelta", "points": [[1.5, 1.5], [4.5, 1.5]]})[0], 200)
         self.assertEqual(self.get("/api/routes/mapa_demo")[1]["route"]["name"], "Vuelta")
         self.assertEqual(self.post("/api/routes/mapa_demo", {"token": token, "points": [[1, 1]]})[0], 400)
+
+
+class AskPromptTest(unittest.TestCase):
+    def test_prompt_lists_only_detected_objects(self):
+        objects = [{"class": "person", "score": 0.91, "distance_m": 1.42}, {"class": "chair", "distance_m": 0.8}]
+        messages = ask_ai.build_messages("¿Qué ves?", [("hola", "¡Hola!")], objects, {"front_clearance_m": 0.55})
+        system = messages[0]["content"]
+        self.assertIn("persona a 1.4 m (YOLO está 91% seguro de que es eso)", system)
+        self.assertIn("silla a 0.8 m", system)
+        self.assertNotIn("0.55", system)
+        self.assertEqual([m["role"] for m in messages], ["system", "user", "assistant", "user"])
+
+    def test_prompt_without_objects(self):
+        self.assertIn("no reconoció ningún objeto", ask_ai.describe_sensors([], {}))
+
+    def test_prompt_flags_missing_distances(self):
+        text = ask_ai.describe_sensors([{"class": "tv", "distance_m": None}], {"front_clearance_m": 1.88})
+        self.assertIn("televisión, distancia sin medir", text)
+        self.assertIn("no pudo medir la distancia de ningún objeto", text)
+        self.assertNotIn("1.88", text)
+
+    def test_history_is_trimmed_and_checked(self):
+        history = [{"q": "a", "a": "b"}] * 9 + [{"q": 3, "a": "x"}, "basura"]
+        self.assertEqual(len(ask_ai.clean_history(history)), 2)
+
+    def test_think_blocks_are_removed(self):
+        self.assertEqual(ask_ai.clean_answer("<think>\n\n</think>\n\nVeo una silla."), "Veo una silla.")
 
 
 if __name__ == "__main__":

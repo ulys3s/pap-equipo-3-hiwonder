@@ -197,6 +197,20 @@ class BrowserDemoRobot {
     return { ok: true, demo: true, objects, count: objects.length };
   }
 
+  // Sin robot no hay Ollama: respuesta de práctica armada con lo que "vio" YOLO.
+  ask(options) {
+    let question = "";
+    try { question = String(JSON.parse(options && options.body || "{}").question || "").trim(); } catch (e) { /* vacío */ }
+    const objects = this.see().objects;
+    const names = objects.map((o) => o.class);
+    const seen = names.length > 1 ? names.slice(0, -1).join(", ") + " y " + names[names.length - 1] : names[0];
+    const near = objects.reduce((a, b) => (a && a.distance_m <= b.distance_m ? a : b), null);
+    const answer = "(Modo práctica) Me preguntaste: “" + question + "”. Según mi detector YOLO veo " + seen +
+      ". Lo más cercano es " + near.class + ", a " + near.distance_m.toFixed(1) +
+      " m: lo medí con mi cámara de profundidad. Con el robot real, una IA de lenguaje te respondería con más detalle.";
+    return { ok: true, demo: true, answer, model: "demo", seconds: 0, objects };
+  }
+
   // Mismas reglas que el servidor, para practicar sin robot. PIN de demo: 1234.
   mission(route, options) {
     const fail = (message, data) => { const e = new Error(message); e.data = { ok: false, error: message, ...data }; throw e; };
@@ -335,6 +349,7 @@ class BrowserDemoRobot {
     if (route === "/api/map/live") return this.mapLive();
     if (route === "/api/explore/status") return this.exploreStatus();
     if (route === "/api/see") { await new Promise((r) => setTimeout(r, 700)); return this.see(); }
+    if (route === "/api/ask") { await new Promise((r) => setTimeout(r, 1500)); return this.ask(options); }
     if (route === "/api/stop") {
       if (this.route) {
         const p = this.routePose();

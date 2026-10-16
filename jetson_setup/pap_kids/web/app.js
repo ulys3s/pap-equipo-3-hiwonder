@@ -333,6 +333,13 @@ const OBJECT_EMOJI = {
   mochila: "🎒", backpack: "🎒", laptop: "💻", taza: "☕", cup: "☕", perro: "🐶", dog: "🐶",
   gato: "🐱", cat: "🐱", libro: "📘", book: "📘", pelota: "⚽", "sports ball": "⚽", tv: "📺",
 };
+const OBJECT_ES = {
+  person: "persona", chair: "silla", bottle: "botella", backpack: "mochila", cup: "taza", dog: "perro",
+  cat: "gato", book: "libro", "sports ball": "pelota", tv: "televisión", couch: "sillón",
+  "dining table": "mesa", "cell phone": "celular", keyboard: "teclado", clock: "reloj",
+  "potted plant": "planta", bed: "cama", "teddy bear": "peluche", scissors: "tijeras",
+};
+const YOLO_MAX_SHOWN = 5;
 
 async function askRobot() {
   const button = $("see");
@@ -348,7 +355,7 @@ async function askRobot() {
     return null;
   } finally {
     button.disabled = false;
-    button.textContent = "🔍 Preguntar al robot";
+    button.textContent = "🔍 ¿Qué ves?";
   }
 }
 
@@ -361,10 +368,17 @@ function renderObjects(objects) {
     list.appendChild(li);
     return;
   }
-  objects.forEach((o) => {
+  // YOLO sólo da una lista corta: nombre, seguridad y distancia.
+  objects.slice(0, YOLO_MAX_SHOWN).forEach((o) => {
     const li = document.createElement("li");
     const name = document.createElement("span");
-    name.textContent = (OBJECT_EMOJI[o.class] || "❓") + " " + o.class;
+    name.textContent = (OBJECT_EMOJI[o.class] || "❓") + " " + (OBJECT_ES[o.class] || o.class);
+    if (typeof o.score === "number") {
+      const score = document.createElement("span");
+      score.className = "score";
+      score.textContent = Math.round(o.score * 100) + "%";
+      name.appendChild(score);
+    }
     const dist = document.createElement("span");
     dist.textContent = o.distance_m == null ? "" : o.distance_m.toFixed(1) + " m";
     li.append(name, dist);
@@ -373,6 +387,66 @@ function renderObjects(objects) {
 }
 
 $("see").addEventListener("click", askRobot);
+
+// --- IA de lenguaje (Ollama) ------------------------------------------------
+const askHistory = [];
+let askBusy = false;
+
+function addAskBubble(kind, text) {
+  const li = document.createElement("li");
+  li.className = kind;
+  li.textContent = text;
+  $("ask-log").appendChild(li);
+  li.scrollIntoView({ block: "nearest" });
+  return li;
+}
+
+function setAskBusy(busy) {
+  askBusy = busy;
+  $("ask-send").disabled = busy;
+  $("ask-input").disabled = busy;
+  document.querySelectorAll("#ask-chips button").forEach((b) => { b.disabled = busy; });
+}
+
+async function askAI(question) {
+  question = question.trim();
+  if (!question || askBusy) return;
+  setAskBusy(true);
+  addAskBubble("kid", question);
+  const bubble = addAskBubble("robot thinking", "🧠 Leyendo lo que vio YOLO y pensando…");
+  try {
+    const result = await api("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, history: askHistory.slice(-4) }),
+    });
+    bubble.className = "robot";
+    bubble.textContent = result.answer;
+    const note = document.createElement("small");
+    note.textContent = result.demo ? "Respuesta de práctica" : "Respondió " + result.model + " en " + result.seconds + " s";
+    bubble.appendChild(note);
+    if (result.model && !result.demo) $("ask-model").textContent = result.model;
+    askHistory.push({ q: question, a: result.answer });
+    if (result.objects) renderObjects(result.objects);
+  } catch (e) {
+    bubble.className = "robot";
+    bubble.textContent = "😵 " + e.message;
+  } finally {
+    setAskBusy(false);
+  }
+}
+
+$("ask-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const input = $("ask-input");
+  const question = input.value;
+  input.value = "";
+  askAI(question);
+});
+$("ask-chips").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (button) askAI(button.textContent);
+});
 
 // --- Retos ------------------------------------------------------------------
 function showResult(id, text, kind) {

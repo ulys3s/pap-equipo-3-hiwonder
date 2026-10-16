@@ -22,6 +22,7 @@ import zlib
 import base64
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import ask_ai
 import mission_rules
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")
@@ -29,6 +30,10 @@ mimetypes.add_type("image/svg+xml", ".svg")
 WEB_DIRECTORY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 BRIDGE_URL = os.environ.get("PAP_BRIDGE_URL", "http://127.0.0.1:8765")
 SEE_MIN_INTERVAL_S = 8.0
+OLLAMA_URL = os.environ.get("PAP_OLLAMA_URL", "http://127.0.0.1:11434")
+ASK_MODEL = os.environ.get("PAP_KIDS_ASK_MODEL", "qwen3:1.7b")
+ASK_TIMEOUT_S = 150.0
+SEEN_MAX_AGE_S = 60.0
 
 # Ruta pública -> (método, ruta en la API PAP, tiempo límite). Nada de /arm,
 # /move, /turn, /explore ni /search: esas órdenes no existen para la app.
@@ -295,6 +300,8 @@ class KidsHandler(BaseHTTPRequestHandler):
     see_limiter = RateLimiter(SEE_MIN_INTERVAL_S)
     adult = mission_rules.AdultGate(None)
     mission_lock = threading.Lock()
+    ask_lock = threading.Lock()
+    seen = {"objects": [], "time": 0.0}
     body = b""
 
     def log_message(self, fmt, *args):
@@ -347,7 +354,9 @@ class KidsHandler(BaseHTTPRequestHandler):
         if path == "/api/map/live":
             return self._send(200, robot.map_live())
         if path == "/api/see":
-            return self._send(200, robot.see())
+            result = robot.see()
+            self._remember_seen(result)
+            return self._send(200, result)
         if path == "/api/explore/status":
             return self._send(200, robot.explore_status())
         if path == "/api/stop":
@@ -372,11 +381,77 @@ class KidsHandler(BaseHTTPRequestHandler):
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 body = response.read()
+                if path == "/api/see":
+                    try:
+                        self._remember_seen(json.loads(body.decode("utf-8")))
+                    except ValueError:
+                        pass
                 self._send(response.status, body, response.headers.get("Content-Type", "application/json"))
         except urllib.error.HTTPError as exc:
             self._send(exc.code, exc.read() or b"{}", exc.headers.get("Content-Type", "application/json"))
         except (urllib.error.URLError, OSError) as exc:
             self._send(502, {"ok": False, "error": "La API del robot no responde: %s" % exc})
+
+    # --- Pregúntale a la IA ---------------------------------------------------
+    def _remember_seen(self, result):
+        if isinstance(result, dict) and isinstance(result.get("objects"), list):
+            KidsHandler.seen = {"objects": result["objects"], "time": time.monotonic()}
+
+    def _seen_objects(self):
+        """Lo último que vio YOLO; si es viejo, vuelve a mirar una vez."""
+        if time.monotonic() - self.seen["time"] <= SEEN_MAX_AGE_S:
+            return self.seen["objects"]
+        try:
+            if self.demo is not None:
+                result = self.demo.see()
+            else:
+                with urllib.request.urlopen(BRIDGE_URL + "/see", timeout=12.0) as response:
+                    result = json.loads(response.read().decode("utf-8"))
+            self._remember_seen(result)
+        except Exception:
+            pass
+        return self.seen["objects"]
+
+    def _ask(self, method):
+        if method != "POST":
+            return self._send(405, {"ok": False, "error": "Método no permitido"})
+        body = self._json_body()
+        if body is None:
+            return self._send(400, {"ok": False, "error": "JSON inválido."})
+        question = ask_ai.clean_question(body.get("question"))
+        if question is None:
+            return self._send(400, {"ok": False, "error": "Escribe una pregunta de hasta %d letras." % ask_ai.MAX_QUESTION_CHARS})
+        if not self.ask_lock.acquire(blocking=False):
+            return self._send(429, {"ok": False, "error": "Estoy contestando otra pregunta, espera tantito."})
+        try:
+            objects = self._seen_objects()
+            if self.demo is not None:
+                return self._send(200, {"ok": True, "demo": True, "answer": ask_ai.demo_answer(question, objects),
+                                        "model": "demo", "seconds": 0.0, "objects": objects})
+            try:
+                status = self._bridge_get("/status", 3.0)
+            except Exception:
+                status = {}
+            payload = {
+                "model": ASK_MODEL, "stream": False, "think": False, "keep_alive": "10m",
+                "options": {"num_predict": 160, "temperature": 0.6},
+                "messages": ask_ai.build_messages(question, ask_ai.clean_history(body.get("history")), objects, status),
+            }
+            request = urllib.request.Request(OLLAMA_URL + "/api/chat", data=json.dumps(payload).encode("utf-8"),
+                                             method="POST", headers={"Content-Type": "application/json"})
+            started = time.monotonic()
+            try:
+                with urllib.request.urlopen(request, timeout=ASK_TIMEOUT_S) as response:
+                    reply = json.loads(response.read().decode("utf-8"))
+            except Exception:
+                return self._send(503, {"ok": False, "error": "La IA de lenguaje está ocupada o apagada. Intenta en un momento."})
+            answer = ask_ai.clean_answer((reply.get("message") or {}).get("content"))
+            if not answer:
+                return self._send(503, {"ok": False, "error": "La IA no supo qué contestar. Pregunta de otra forma."})
+            return self._send(200, {"ok": True, "answer": answer, "model": ASK_MODEL,
+                                    "seconds": round(time.monotonic() - started, 1), "objects": objects})
+        finally:
+            self.ask_lock.release()
 
     # --- Mi misión -------------------------------------------------------------
     def _json_body(self):
@@ -606,6 +681,8 @@ class KidsHandler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path in PROXY_ROUTES:
             return self._proxy(method, path)
+        if path == "/api/ask":
+            return self._ask(method)
         if path in ("/api/mission/status", "/api/mission/validate", "/api/mission/start",
                     "/api/adult/unlock", "/api/adult/lock"):
             return self._mission(method, path)
