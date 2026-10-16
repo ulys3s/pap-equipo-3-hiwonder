@@ -196,6 +196,7 @@ class JetAutoBridge(Node):
         self.route_trace = []
         self.route_result = None
         self.route_heartbeat = 0.0
+        self.static_map = nav.read_mode(NAV_MODE_FILE)["mode"] == "localization"
         self.last_stop_reason = "inicio"
 
         self.cmd_pub = self.create_publisher(Twist, "/controller/cmd_vel", 1)
@@ -435,6 +436,14 @@ class JetAutoBridge(Node):
     def _fresh(self, timestamp, max_age=2.0):
         return timestamp > 0 and time.monotonic() - timestamp <= max_age
 
+    def _map_fresh(self, max_age):
+        """En localización map_server publica el mapa una sola vez; sigue vigente."""
+        if self.map_msg is None:
+            return False
+        if self.static_map:
+            return True
+        return self._fresh(self.map_time, max_age)
+
     def _is_armed(self):
         return time.monotonic() < self.armed_until
 
@@ -540,7 +549,7 @@ class JetAutoBridge(Node):
                 "depth_ready": self._fresh(self.depth_time),
                 "point_cloud_ready": self._fresh(self.cloud_time, 5.0),
                 "point_cloud_points": len(self.cloud_voxels),
-                "map_ready": self._fresh(self.map_time, 10.0),
+                "map_ready": self._map_fresh(10.0),
                 "battery_raw": self.battery_mv,
                 "front_clearance_m": self._nearest(1),
                 "rear_clearance_m": self._nearest(-1),
@@ -976,7 +985,7 @@ class JetAutoBridge(Node):
         deadline = time.monotonic() + 35.0
         while time.monotonic() < deadline:
             with self.state_lock:
-                map_ready = self.map_msg is not None and self._fresh(self.map_time, 5.0)
+                map_ready = self.map_msg is not None and self._map_fresh(5.0)
             if map_ready:
                 try:
                     self._map_pose()
@@ -1136,6 +1145,7 @@ class JetAutoBridge(Node):
 
         if nav.read_mode(NAV_MODE_FILE)["mode"] != "slam":
             nav.write_mode(NAV_MODE_FILE, "slam")
+            self.static_map = False
             self._reset_slam_session(force=True)
         else:
             self._reset_slam_session()
@@ -1199,7 +1209,7 @@ class JetAutoBridge(Node):
                 with self.state_lock:
                     self.exploration_trace.append((float(robot_x), float(robot_y)))
                     map_msg = self.map_msg
-                    map_fresh = self._fresh(self.map_time, 10.0)
+                    map_fresh = self._map_fresh(10.0)
                 if map_msg is None or not map_fresh:
                     raise RuntimeError("Se perdió el mapa SLAM durante la exploración")
                 plan = self._frontier_path(map_msg, robot_x, robot_y, excluded_goals)
@@ -1395,7 +1405,7 @@ class JetAutoBridge(Node):
             pose = None
         active_map = os.path.basename(mode["map"])[:-5] if mode.get("map") else None
         with self.state_lock:
-            map_ready = self.map_msg is not None and self._fresh(self.map_time, 10.0)
+            map_ready = self.map_msg is not None and self._map_fresh(10.0)
         return {"ok": True, "mode": mode["mode"], "map": active_map, "map_ready": map_ready,
                 "localized": pose is not None, "pose": pose}
 
@@ -1409,8 +1419,10 @@ class JetAutoBridge(Node):
             if not os.path.isfile(path):
                 raise RuntimeError("No existe el mapa " + map_name)
             nav.write_mode(NAV_MODE_FILE, "localization", path)
+            self.static_map = True
         elif mode == "slam":
             nav.write_mode(NAV_MODE_FILE, "slam")
+            self.static_map = False
         else:
             raise ValueError("Modo desconocido")
         self.stop("cambio de modo de mapeo", cancel_mission=False)
@@ -1494,7 +1506,7 @@ class JetAutoBridge(Node):
             if self.route_active or self.exploration_active:
                 raise RuntimeError("Ya hay una ruta o exploración en curso")
             msg = self.map_msg
-            map_fresh = self._fresh(self.map_time, 10.0)
+            map_fresh = self._map_fresh(10.0)
         if nav.read_mode(NAV_MODE_FILE)["mode"] != "localization":
             raise RuntimeError("Primero carga un mapa guardado para navegar")
         if msg is None or not map_fresh:
@@ -1593,7 +1605,7 @@ class JetAutoBridge(Node):
     def map_status(self):
         with self.state_lock:
             msg = self.map_msg
-            fresh = self._fresh(self.map_time, 10.0)
+            fresh = self._map_fresh(10.0)
         if msg is None or not fresh:
             return {"ok": True, "map_ready": False}
         values = np.asarray(msg.data, dtype=np.int16)
@@ -1612,7 +1624,7 @@ class JetAutoBridge(Node):
         """Occupancy grid as a small PNG plus the robot pose, for read-only viewers."""
         with self.state_lock:
             msg = self.map_msg
-            fresh = self._fresh(self.map_time, 10.0)
+            fresh = self._map_fresh(10.0)
         if msg is None or not fresh:
             return {"ok": True, "map_ready": False}
         values = np.asarray(msg.data, dtype=np.int16).reshape(msg.info.height, msg.info.width)
@@ -1681,7 +1693,7 @@ class JetAutoBridge(Node):
     def save_map(self):
         with self.state_lock:
             msg = self.map_msg
-            fresh = self._fresh(self.map_time, 10.0)
+            fresh = self._map_fresh(10.0)
             exploration_trace = list(self.exploration_trace)
             camera_samples = list(self.camera_samples)
             semantic_observations = list(self.semantic_observations)
@@ -1708,7 +1720,7 @@ class JetAutoBridge(Node):
             stream.write("mode: trinary\n")
             stream.write("resolution: %.9f\n" % msg.info.resolution)
             stream.write("origin: [%.9f, %.9f, %.9f]\n" % (origin.position.x, origin.position.y, yaw))
-            stream.write("negate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.25\n")
+            stream.write("negate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.19\n")
 
         # La imagen ROS suele ser muy pequeña y Telegram la interpola. Esta vista
         # recorta únicamente márgenes desconocidos y escala con vecino más cercano,

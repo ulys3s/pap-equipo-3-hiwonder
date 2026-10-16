@@ -45,6 +45,9 @@ install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot/maps
 install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot/captures
 install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot/routes
 [[ -f /var/lib/pap-robot/nav_mode.json ]] || install -o ubuntu -g ubuntu -m 0644 /dev/null /var/lib/pap-robot/nav_mode.json
+# map_saver escribe 205 para lo desconocido: con free_thresh 0.25 map_server lo
+# leía como libre. 0.19 conserva libre (254) y desconocido (205) separados.
+sed -i 's/^free_thresh: 0\.25$/free_thresh: 0.19/' /var/lib/pap-robot/maps/*.yaml 2>/dev/null || true
 # Mapas precargados del repositorio (no sobrescribe mapas existentes). Si hay un
 # mapa por defecto, el robot arranca ubicándose en él (AMCL); explorar vuelve a SLAM.
 maps_src="$script_dir/../maps"
