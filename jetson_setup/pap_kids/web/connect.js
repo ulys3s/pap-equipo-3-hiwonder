@@ -4,6 +4,7 @@
 // archivo suelto (Mac, iPhone, iPad) prueba direcciones conocidas y, si ninguna
 // responde, usa un robot simulado en el navegador hasta encontrar al real.
 const ROBOT_CANDIDATES = [
+  "http://192.168.149.1:8080",    // Wi-Fi propio de la Jetson (HW-25012479)
   "http://10.42.0.2:8080",        // Ethernet con NAT de la Mac
   "http://100.114.207.127:8080",  // Tailscale
   "http://jetauto-pap:8080",      // Tailscale MagicDNS

@@ -72,7 +72,8 @@ python3 jetson_setup/pap_kids/build_standalone.py
 open jetson_setup/pap_kids/dist/robot-explorador.html
 ```
 
-Un solo HTML sin dependencias. Al abrirse busca al robot en `10.42.0.2`,
+Un solo HTML sin dependencias. Al abrirse busca al robot en el Wi-Fi propio
+de la Jetson (`192.168.149.1`), en `10.42.0.2`,
 Tailscale (`100.114.207.127`, `jetauto-pap`) o la IP guardada con el botón 📡;
 si no responde usa un robot simulado y reintenta cada 15 s.
 
