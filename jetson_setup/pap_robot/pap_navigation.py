@@ -301,6 +301,40 @@ def next_route_action(pose, waypoints, index, front_clearance, maneuver_m):
     return "move", min(ROUTE_SEGMENT_M, dist), index
 
 
+def load_trace(directory, map_name, max_points=400):
+    """Recorrido grabado durante el mapeo (<mapa>_recorrido.csv), simplificado."""
+    if not map_name_ok(map_name):
+        return None
+    path = os.path.join(directory, map_name + "_recorrido.csv")
+    if not os.path.isfile(path):
+        return None
+    points = []
+    with open(path, encoding="utf-8") as stream:
+        for line in stream:
+            parts = line.strip().split(",")
+            if len(parts) < 2:
+                continue
+            try:
+                x, y = float(parts[0]), float(parts[1])
+            except ValueError:
+                continue  # encabezado
+            if math.isfinite(x) and math.isfinite(y) and (not points or points[-1] != [x, y]):
+                points.append([x, y])
+    if len(points) < 2:
+        return None
+    points = simplify(points, 0.03)
+    return [[round(x, 3), round(y, 3)] for x, y in points[:max_points]]
+
+
+def read_default_map(path):
+    try:
+        with open(path, encoding="utf-8") as stream:
+            name = stream.read().strip()
+        return name if map_name_ok(name) else None
+    except OSError:
+        return None
+
+
 # --- Rutas por defecto guardadas ------------------------------------------------------
 def route_path(directory, map_name):
     if not map_name_ok(map_name):

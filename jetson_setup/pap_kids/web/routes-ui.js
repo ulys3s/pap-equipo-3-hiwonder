@@ -41,16 +41,21 @@ async function postJson(path, body) {
 }
 
 // --- Mapas guardados -----------------------------------------------------------
+function data_default(r) {
+  return r.defaultMap || null;
+}
+
 async function loadMapsList() {
   try {
     const data = await api("/api/maps");
     rui.maps = data.maps || [];
     rui.nav = data.active || rui.nav;
+    rui.defaultMap = data.default || null;
   } catch (e) {
     rui.maps = [];
   }
   const select = $("route-map-select");
-  const previous = rui.selected || (rui.nav && rui.nav.map);
+  const previous = rui.selected || (rui.nav && rui.nav.map) || data_default(rui);
   select.innerHTML = "";
   if (!rui.maps.length) select.add(new Option("No hay mapas guardados todavía", ""));
   rui.maps.forEach((m) => select.add(new Option(m.name + (m.has_default_route ? "  · con ruta" : ""), m.name)));
@@ -93,6 +98,7 @@ async function selectMap(name) {
       grid: { width: data.width, height: data.height, resolution: data.resolution_m,
         originX: data.origin.x_m, originY: data.origin.y_m, cells: gray },
       defaultRoute: data.default_route || null,
+      recorded: data.recorded_trace || null,
     };
     $("route-map-empty").hidden = true;
     restoreDraft();
@@ -196,6 +202,7 @@ function drawRoutes() {
   }
   routeCtx.globalAlpha = 1;
 
+  if (rui.mapData.recorded) strokePath(rui.mapData.recorded, cssColor("--muted"), 3, [2, 7]);
   const route = rui.drawing || rui.route;
   if (route.length > 1) {
     const bad = rui.problem && rui.problem.segment && !rui.drawing ? rui.problem.segment : null;
@@ -390,6 +397,17 @@ $("route-default-load").addEventListener("click", async () => {
   }
 });
 
+$("route-recorded").addEventListener("click", () => {
+  const recorded = rui.mapData && rui.mapData.recorded;
+  if (!recorded || routeRunning()) return;
+  rui.route = resampleRoute(recorded).map(([x, y]) => [+x.toFixed(3), +y.toFixed(3)]);
+  rui.sim = null;
+  saveDraft();
+  checkRoute();
+  renderRoutes();
+  if (!rui.problem) routeFeedback("🧭 Ruta tomada del recorrido que hizo el robot al mapear. Empieza en el punto donde inició el mapeo.", "good");
+});
+
 $("route-unlock").addEventListener("click", async () => {
   $("route-unlock").disabled = true;
   try {
@@ -546,6 +564,7 @@ function renderRoutes() {
   $("route-sim").disabled = !valid || !editable;
   $("route-default-save").disabled = !valid || !editable || !rui.selected;
   $("route-default-load").disabled = !editable || !rui.selected;
+  $("route-recorded").disabled = !editable || !(rui.mapData && rui.mapData.recorded);
   $("nav-load").disabled = !editable || !rui.selected;
   $("nav-slam").disabled = !editable;
 

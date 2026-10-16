@@ -111,6 +111,18 @@ class StorageTest(unittest.TestCase):
                 nav.route_path(tmp, "../etc/passwd")
             self.assertFalse(nav.map_name_ok("a/b"))
 
+    def test_recorded_trace_of_bundled_lab_map_is_valid(self):
+        maps = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "maps")
+        name = nav.read_default_map(os.path.join(maps, "default_map.txt"))
+        self.assertEqual(name, "mapa_20260925T005837Z")
+        trace = nav.load_trace(maps, name)
+        self.assertGreater(len(trace), 10)
+        if nav.cv2 is None:
+            self.skipTest("OpenCV no disponible")
+        gray, meta = nav.load_map_gray(maps, name)
+        grid = nav.Grid(nav.gray_to_occupancy(gray), meta["resolution"], meta["origin"]["x_m"], meta["origin"]["y_m"])
+        self.assertEqual(nav.validate_route(nav.prepare_route(trace), grid), [])
+
     def test_gray_to_occupancy_flips_rows(self):
         gray = np.array([[254, 0], [205, 254]], dtype=np.uint8)  # fila 0 = arriba
         values = nav.gray_to_occupancy(gray)

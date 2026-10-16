@@ -45,6 +45,24 @@ install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot/maps
 install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot/captures
 install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot/routes
 [[ -f /var/lib/pap-robot/nav_mode.json ]] || install -o ubuntu -g ubuntu -m 0644 /dev/null /var/lib/pap-robot/nav_mode.json
+# Mapas precargados del repositorio (no sobrescribe mapas existentes). Si hay un
+# mapa por defecto, el robot arranca ubicándose en él (AMCL); explorar vuelve a SLAM.
+maps_src="$script_dir/../maps"
+if [[ -d "$maps_src" ]]; then
+  for file in "$maps_src"/*.pgm "$maps_src"/*.yaml "$maps_src"/*_recorrido.csv; do
+    [[ -f "$file" ]] || continue
+    target="/var/lib/pap-robot/maps/$(basename "$file")"
+    [[ -e "$target" ]] || install -o ubuntu -g ubuntu -m 0644 "$file" "$target"
+  done
+  if [[ -f "$maps_src/default_map.txt" ]]; then
+    default_map="$(tr -d '[:space:]' < "$maps_src/default_map.txt")"
+    if [[ -f "/var/lib/pap-robot/maps/$default_map.yaml" ]]; then
+      echo "$default_map" > /var/lib/pap-robot/default_map
+      printf '{"mode": "localization", "map": "/var/lib/pap-robot/maps/%s.yaml"}\n' "$default_map" > /var/lib/pap-robot/nav_mode.json
+      chown ubuntu:ubuntu /var/lib/pap-robot/default_map /var/lib/pap-robot/nav_mode.json
+    fi
+  fi
+fi
 
 systemctl daemon-reload
 systemctl disable --now start_app_node.service || true

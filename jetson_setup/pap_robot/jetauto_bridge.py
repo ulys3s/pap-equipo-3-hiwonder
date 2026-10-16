@@ -62,6 +62,7 @@ MATLAB_VIEWER_PATH = "/opt/pap-robot/pap_slam2_viewer.m"
 # Modo de pap-slam.service: "slam" (mapear) o "localization" (mapa guardado + AMCL).
 NAV_MODE_FILE = "/var/lib/pap-robot/nav_mode.json"
 ROUTE_DIRECTORY = "/var/lib/pap-robot/routes"
+DEFAULT_MAP_FILE = "/var/lib/pap-robot/default_map"
 ROUTE_TIMEOUT_S = 900
 ROUTE_SPEED_MPS = 0.10
 ROUTE_START_MAX_M = 0.60
@@ -1365,7 +1366,8 @@ class JetAutoBridge(Node):
         maps = nav.list_maps(MAP_DIRECTORY)
         for item in maps:
             item["has_default_route"] = nav.load_route(ROUTE_DIRECTORY, item["name"]) is not None
-        return {"ok": True, "maps": maps[:60], "active": self.nav_status()}
+        return {"ok": True, "maps": maps[:60], "active": self.nav_status(),
+                "default": nav.read_default_map(DEFAULT_MAP_FILE)}
 
     def map_image(self, name):
         gray, meta = nav.load_map_gray(MAP_DIRECTORY, name)
@@ -1381,6 +1383,7 @@ class JetAutoBridge(Node):
             "origin": meta["origin"],
             "png_base64": base64.b64encode(encoded.tobytes()).decode("ascii"),
             "default_route": nav.load_route(ROUTE_DIRECTORY, name),
+            "recorded_trace": nav.load_trace(MAP_DIRECTORY, name),
         }
 
     def nav_status(self):
