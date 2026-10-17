@@ -301,7 +301,8 @@ class KidsHandler(BaseHTTPRequestHandler):
     adult = mission_rules.AdultGate(None)
     mission_lock = threading.Lock()
     ask_lock = threading.Lock()
-    seen = {"objects": [], "time": 0.0}
+    # -inf: en una máquina recién encendida monotonic() puede ser menor que la vigencia.
+    seen = {"objects": [], "time": float("-inf")}
     body = b""
 
     def log_message(self, fmt, *args):
