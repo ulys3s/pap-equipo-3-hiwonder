@@ -528,7 +528,9 @@ class KidsHandler(BaseHTTPRequestHandler):
             errors = mission_rules.validate_mission(mission, self._current_grid())
             return self._send(200 if not errors else 400, {"ok": not errors, "errors": errors})
         if path == "/api/mission/start":
-            if not self.mission_lock.acquire(blocking=False):
+            # La respuesta se envía antes de soltar el candado: se espera un poco
+            # para no confundir una solicitud recién terminada con una doble pulsación.
+            if not self.mission_lock.acquire(timeout=0.5):
                 return self._send(409, {"ok": False, "error": "Ya hay una solicitud de misión en curso."})
             try:
                 return self._mission_start(body)
@@ -656,7 +658,7 @@ class KidsHandler(BaseHTTPRequestHandler):
                 return self._send(400, {"ok": False, "error": error})
             if body.get("confirm") is not True:
                 return self._send(400, {"ok": False, "error": "Un adulto debe confirmar el inicio de la ruta."})
-            if not self.mission_lock.acquire(blocking=False):
+            if not self.mission_lock.acquire(timeout=0.5):
                 return self._send(409, {"ok": False, "error": "Ya hay una solicitud en curso."})
             try:
                 errors = mission_rules.validate_route_points(body.get("points"), self._current_grid())
