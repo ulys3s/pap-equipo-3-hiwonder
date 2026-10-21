@@ -360,9 +360,11 @@ class VoiceAssistant:
                 self.speak(self.describe_status(status) + " No iniciaré el recorrido por seguridad.")
                 return True
             self.speak(
-                "Iniciaré la exploración por fronteras del mapa, con treinta centímetros "
-                "al frente y veinte centímetros laterales como límites mínimos. Terminaré "
-                "cuando no queden zonas desconocidas alcanzables. Puedes decir alto para cancelarlo."
+                "Iniciaré una sesión nueva y exploraré por fronteras del mapa, con treinta centímetros "
+                "al frente y veinte centímetros laterales como límites mínimos. Replanificaré "
+                "alrededor de obstáculos y revisaré cuatro orientaciones antes de terminar, "
+                "o pararé si queda diez por ciento de batería. "
+                "Puedes decir alto para cancelarlo."
             )
             result = self.run_robot("explore-slam", "--seconds", 900, "--max-distance", 25.0)
             if not result.get("ok"):
@@ -375,9 +377,14 @@ class VoiceAssistant:
             try:
                 self.queue_telegram("message", text=summary + " " + result.get("finish_reason", ""))
                 self.queue_telegram("photo", result["png"], caption="Mapa SLAM autónomo del laboratorio")
+                if result.get("heatmap_png"):
+                    self.queue_telegram(
+                        "photo", result["heatmap_png"],
+                        caption="Cobertura RGB-D y objetos identificados",
+                    )
                 self.queue_telegram(
                     "document", result["archive"],
-                    caption="Paquete ROS con mapa 2D y nube 3D PLY.",
+                    caption="Paquete SLAM 2 con mapa 2D, trayectoria, cobertura RGB-D, detecciones y nube 3D.",
                 )
                 if result.get("ply"):
                     self.queue_telegram(

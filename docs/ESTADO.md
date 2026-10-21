@@ -8,8 +8,8 @@ Fecha de corte: 22 de septiembre de 2026.
 |---|---|
 | Jetson | Orin Nano 8 GB, Ubuntu 22.04 arm64, JetPack 6 / L4T 36.3 |
 | ROS 2 | Humble instalado; paquetes de HiWonder conservados |
-| Base | `/controller/cmd_vel` disponible; solo se probó velocidad cero |
-| Odometría | `/odom` estable en reposo tras excluir la deriva de orientación de la IMU; archivo original respaldado |
+| Base | `/controller/cmd_vel` disponible; avance, retorno y giros acotados validados en piso |
+| Odometría | `/odom_raw` y `/odom` coinciden durante avance y giro mediante el relay `/odom_pap`; archivo original respaldado |
 | LIDAR | Slamtec A1, `/scan_raw` a ~12.8 Hz con interruptor encendido |
 | Batería | `/ros_robot_controller/battery` disponible |
 | Ollama | v0.33.3, backend CUDA JetPack 6 |
@@ -22,22 +22,50 @@ Fecha de corte: 22 de septiembre de 2026.
 | SLAM | `slam_toolbox` activo; mapa 2D, trayectoria CSV y nube RGB-D PLY validados |
 | Telegram | Puente privado activo; mapa 2D/3D, batería, visión, paro, inspección y exploración por fronteras implementados |
 
+## Extensión SLAM 2 preparada sin hardware
+
+El 24 de septiembre se preparó la siguiente versión para instalar cuando la
+Jetson vuelva a estar conectada. Durante `/explorar`, mantiene YOLO activo,
+registra el cono de cobertura RGB-D y proyecta las detecciones con profundidad
+al marco `map`. El ZIP incorpora CSV de trayectoria/cobertura/detecciones,
+mapa de calor PNG, metadatos JSON, nube PLY y el visor
+`pap_slam2_viewer.m`.
+
+Las funciones numéricas de proyección, mapa de calor y escritura de artefactos
+pasaron pruebas locales con y sin OpenCV. El visor se ejecutó en MATLAB R2025a
+contra el paquete real `mapa_20260923T020104Z.zip`: leyó 20.84 % de área
+conocida y 37,650 puntos binarios PLY, y exportó correctamente una figura PNG.
+Falta desplegarlo con `jetson_setup/deploy-slam2-to-jetson.sh` y validar una
+misión con cámara/LiDAR conectados.
+
 ## Corrección de odometría y SLAM
 
-El 10 de septiembre se observó que `/odom_raw` permanecía en 0° mientras
-`/odom` derivaba unos 80° con el robot inmóvil. El EKF fusionaba simultáneamente
-el yaw y la velocidad angular de una IMU sin referencia absoluta estable. La
-configuración PAP conserva la IMU para sus demás consumidores, pero el EKF usa
-la velocidad angular de la odometría de ruedas. Tras reiniciar ROS, `/odom`
-permaneció en 0.0° durante la prueba estática. La configuración original quedó
-como `ekf.yaml.factory-pap-backup`.
+El 10 de septiembre se corrigió una deriva estática causada por la orientación
+de la IMU. El 22 de septiembre se detectó una segunda falla: el controlador de
+movimiento medía los giros con `/odom`, pero el EKF asignaba una covarianza tan
+alta a la orientación de ruedas que casi no seguía el giro. El robot llegaba al
+tiempo máximo aunque físicamente ya había girado, deformando el mapa.
+
+`odom_covariance_relay.py` republica `/odom_raw` como `/odom_pap` con covarianzas
+realistas; el EKF fusiona su yaw y velocidades. El control relativo usa
+`/odom_raw` y la pose global SLAM continúa usando `/odom`. En pruebas físicas,
+un giro solicitado de 15° midió 13.1° y ambas odometrías terminaron en 13.3°;
+un avance y retorno de 10 cm dejaron un error final aproximado de 4 mm.
+La configuración original quedó como `ekf.yaml.factory-pap-backup`.
+
+Cada `/explorar` inicia ahora una sesión nueva de `slam_toolbox`, sin eliminar
+mapas guardados, y vacía la nube 3D anterior. La versión Humble instalada no
+expone `/slam_toolbox/reset`, por lo que el puente se limita a finalizar el
+proceso SLAM de su propia cuenta y systemd lo relanza con la política existente.
+No se concedieron permisos `sudo` al bot.
 
 ## Inspección y archivos
 
 La orden `inspección` ejecuta una inspección **local** de cuatro orientaciones,
 vuelve al rumbo inicial, consulta YOLO y guarda el mapa. No equivale todavía a
 explorar autónomamente todo un cuarto. Exige armado presencial, LIDAR y
-odometría recientes, 40 cm libres alrededor y al menos 11.0 V. `/stop`, `alto`
+odometría recientes, 20 cm libres alrededor y más de 10 % de batería estimada.
+`/stop`, `alto`
 o `detente` pueden cancelarla.
 
 El mapa se entrega con una vista previa recortada y escalada sin interpolación.
@@ -71,11 +99,16 @@ solo atiende preguntas conversacionales. Las palabras `alto`, `detente`,
 
 1. Validar una frase hablada por una persona y ajustar ganancia/umbral si hace falta.
 2. Validar `jetautoctl see` con una mochila real.
-3. Con batería mayor a 11.0 V, validar 40 cm libres alrededor y un giro de 90°.
-4. Hacer pruebas físicas graduales: 0.25 m, 90°, 1 m y retorno.
-5. Validar la inspección local de 360° y su ZIP desde Telegram.
-6. Ejecutar `/explorar` con supervisión y validar el recorrido completo del laboratorio.
-7. Afinar umbrales si muebles bajos no producen retornos LiDAR confiables.
+3. Validar la inspección local de 360° y su ZIP desde Telegram.
+4. Ejecutar `/explorar` con la batería cargada y supervisión para validar el
+   recorrido completo del laboratorio.
+5. Afinar umbrales si muebles bajos no producen retornos LiDAR confiables.
+
+La prueba acotada del 22 de septiembre recorrió 0.478 m en siete segmentos,
+realizó siete giros (213.2° acumulados), visitó ocho poses, seleccionó múltiples
+fronteras y exportó 43,949 puntos 3D. Terminó correctamente por el límite de
+distancia de prueba, sin interrupción. El recorrido completo del laboratorio
+sigue pendiente de una ejecución supervisada con batería cargada.
 
 ## Criterios de aceptación
 

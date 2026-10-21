@@ -1,0 +1,21 @@
+[Unit]
+Description=PAP Kids: app STEAM de solo lectura para el JetAuto
+After=pap-jetauto-bridge.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Environment=PAP_KIDS_HOST=0.0.0.0
+Environment=PAP_KIDS_PORT=8080
+Environment=PAP_BRIDGE_URL=http://127.0.0.1:8765
+ExecStart=/usr/bin/python3 /opt/pap-kids/pap_kids_server.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

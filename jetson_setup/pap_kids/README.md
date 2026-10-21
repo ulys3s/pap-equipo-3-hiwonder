@@ -1,0 +1,103 @@
+# PAP Kids: Robot Explorador
+
+App web STEAM para que niñas y niños vean en vivo lo que el JetAuto descubre
+y aprendan cómo funciona, sin poder moverlo.
+
+## Qué incluye
+
+- **Mapa**: mapa SLAM en vivo con la flecha del robot, su recorrido y los
+  metros cuadrados descubiertos.
+- **Ojos**: cámara RGB en vivo y botón “¿Qué ves, robot?” que consulta YOLO
+  (limitado a una consulta cada 8 s).
+- **Retos**: adivinar la distancia del LiDAR, contar objetos, orientación del
+  robot y área del mapa. Las estrellas se guardan en el navegador.
+- **Aprende**: tarjetas sobre LiDAR, SLAM, cámara de profundidad, IA, ruedas
+  mecanum y seguridad.
+- **ALTO**: botón siempre visible que llama a `/stop` de la API PAP.
+
+## Mi misión
+
+Editor de misiones de hasta cuatro puntos con simulación educativa. Uso,
+seguridad y estado de la Fase 2 en [MI_MISION.md](MI_MISION.md).
+
+## Mapas
+
+Pestaña **🗂️ Mapas**. Con PIN de adulto y la casilla de área despejada,
+**🤖 Mapear automático** borra el mapa SLAM en memoria y el robot explora solo
+(2, 5 o 10 min, tope de 25 m) con el LiDAR. Al terminar, o al pulsar
+**✋ Detener y guardar** / ALTO, el mapa se guarda solo y aparece en
+**Mis mapas** con miniatura y vista previa grande. **📥 Usar en el robot**
+lo carga con AMCL; si es el mapa que se acaba de dibujar, el robot ya queda
+ubicado. **💾 Guardar ya** guarda el mapa SLAM actual (por ejemplo, después de
+manejarlo a mano).
+
+## Misión real
+
+En **Mi misión**, **🚀 Iniciar en el robot** manda los mismos tramos que la
+simulación. El puente (`POST /mission/run`) los valida otra vez contra su mapa,
+avanza a 10 cm/s con el LiDAR vigilando al frente, hace la acción de cada punto
+(esperar, girar, foto, YOLO, LiDAR) y se detiene si la app deja de mandar el
+latido por 5 s. **Verificar requisitos** nunca mueve el robot. Se apaga con
+`PAP_KIDS_REAL_MISSIONS=0`.
+
+## Rutas
+
+Cargar un mapa guardado, ubicar al robot y dibujar la ruta con el dedo o el
+mouse: [RUTAS.md](RUTAS.md). Mediciones físicas: [MEDICIONES.md](../../docs/MEDICIONES.md).
+
+## Arquitectura
+
+```
+Tableta / laptop ──HTTP :8080──► pap_kids_server.py ──127.0.0.1:8765──► jetauto_bridge.py ──ROS 2
+                                  (lista blanca)                          (/map, /scan, cámara, YOLO)
+```
+
+- Sin dependencias: Python estándar en el servidor y HTML/JS sin compilar.
+- El servidor reenvía únicamente `GET /status`, `GET /map/live`,
+  `GET /camera.jpg`, `GET /see` y `POST /stop`. No existe ruta para armar,
+  mover, girar ni explorar; las pruebas lo verifican.
+- `jetauto_bridge.py` añade `GET /map/live` (cuadrícula PNG + pose en `map`)
+  y `GET /camera.jpg` (último cuadro RGB sin activar YOLO). Ambas son de solo
+  lectura.
+
+## Probar sin robot
+
+```zsh
+python3 jetson_setup/pap_kids/pap_kids_server.py --demo --port 8080
+open http://localhost:8080
+python3 jetson_setup/pap_kids/test_pap_kids_server.py
+```
+
+## Instalar en la Jetson
+
+```bash
+sudo ./jetson_setup/pap_robot/install-pap-robot.sh   # bridge con /map/live y /camera.jpg
+sudo ./jetson_setup/pap_kids/install-pap-kids.sh
+```
+
+Abre `http://<ip-de-la-jetson>:8080` desde un dispositivo en la misma red
+(por Ethernet de la Mac: `http://10.42.0.2:8080`).
+
+## Siguiente fase propuesta: explorar con un adulto
+
+Movimiento sólo si un adulto lo autoriza en el robot (`jetautoctl arm`) y
+además desbloquea la app con un PIN local; pasos de 10–20 cm reutilizando los
+límites de `/move` y `/turn`, con caducidad corta. No se implementa en este
+MVP.
+
+## App empaquetada (Mac, iPhone, iPad)
+
+```zsh
+python3 jetson_setup/pap_kids/build_standalone.py
+open jetson_setup/pap_kids/dist/robot-explorador.html
+```
+
+Un solo HTML sin dependencias. Al abrirse busca al robot en el Wi-Fi propio
+de la Jetson (`192.168.149.1`), en `10.42.0.2`,
+Tailscale (`100.114.207.127`, `jetauto-pap`) o la IP guardada con el botón 📡;
+si no responde usa un robot simulado y reintenta cada 15 s.
+
+En iPhone/iPad con el robot real, abre en Safari `http://<ip-del-robot>:8080`
+(por Tailscale: `http://100.114.207.127:8080`) y usa *Compartir → Agregar a
+inicio*: queda como app con su ícono. Una página HTTPS no puede consultar al
+robot por HTTP, así que la versión publicada en la web sólo muestra el demo.

@@ -24,12 +24,31 @@ jobs:
           python -m py_compile \
             jetson_setup/pap_robot/jetauto_bridge.py \
             jetson_setup/pap_robot/jetautoctl \
-            jetson_setup/pap_robot/pap_robot_core.launch.py
+            jetson_setup/pap_robot/pap_robot_core.launch.py \
+            jetson_setup/pap_kids/pap_kids_server.py \
+            jetson_setup/pap_kids/build_standalone.py \
+            jetson_setup/pap_kids/mission_rules.py \
+            jetson_setup/pap_robot/pap_navigation.py \
+            jetson_setup/pap_robot/pap_localization.launch.py \
+            jetson_setup/pap_slam_offline/pap_explorar_slam.py
+
+      - name: Probar app PAP Kids sin robot
+        run: |
+          python jetson_setup/pap_kids/test_pap_kids_server.py
+          node jetson_setup/pap_kids/test_mission.js
+          python jetson_setup/pap_kids/build_standalone.py
+
+      - name: Probar navegación por rutas sin robot
+        run: |
+          python -m pip install --quiet numpy opencv-python-headless
+          python jetson_setup/pap_robot/test_navigation.py
 
       - name: Validar Bash
         run: |
           bash -n jetson_setup/*.sh
           bash -n jetson_setup/pap_robot/*.sh
+          bash -n jetson_setup/pap_kids/*.sh
+          bash -n jetson_setup/pap_slam_offline/*.sh
 
       - name: Verificar ausencia de credenciales conocidas
         run: |

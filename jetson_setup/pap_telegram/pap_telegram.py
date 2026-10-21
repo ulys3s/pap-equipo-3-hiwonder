@@ -392,10 +392,11 @@ class TelegramBot:
                     return
                 self.send(
                     chat_id,
-                    "Iniciaré la exploración por fronteras del mapa. Avanzaré lentamente en "
-                    "segmentos de 8 cm, con paro mínimo a 30 cm al frente y 20 cm a los lados. "
-                    "Terminaré cuando no queden zonas desconocidas alcanzables; los límites de "
-                    "15 minutos, 25 metros y batería son protecciones de respaldo. Puedes "
+                    "Iniciaré una sesión SLAM nueva y exploraré por fronteras del mapa. Avanzaré en "
+                    "segmentos de 10 cm a 8 cm/s, con paro mínimo a 30 cm al frente y 20 cm a los lados. "
+                    "Replanificaré alrededor de obstáculos y verificaré cuatro orientaciones antes de "
+                    "declarar completa la cobertura. Los límites de "
+                    "15 minutos, 25 metros y 10 % de batería son protecciones de respaldo. Puedes "
                     "cancelarlo con /stop.",
                 )
                 result = robot_call("explore-slam", "--seconds", 900, "--max-distance", 25.0)
@@ -408,6 +409,14 @@ class TelegramBot:
                     f"{result.get('known_percent', 0):.1f} %. Motivo: "
                     f"{result.get('finish_reason', 'finalizado')}."
                 )
+                counts = result.get("object_counts") or {}
+                if counts:
+                    identified = ", ".join(
+                        f"{name}: {count}" for name, count in sorted(counts.items())
+                    )
+                    summary += " Objetos identificados: " + identified + "."
+                elif result.get("vision_warning"):
+                    summary += " Percepción semántica no disponible: " + result["vision_warning"]
                 self.send(chat_id, summary)
                 self.send_file(
                     chat_id, result["png"], method="sendPhoto", field="photo",
@@ -415,8 +424,13 @@ class TelegramBot:
                 )
                 self.send_file(
                     chat_id, result["archive"],
-                    caption="Paquete completo: YAML, PGM, imágenes y nube 3D PLY cuando esté disponible.",
+                    caption="Paquete SLAM 2: YAML, PGM, trayectoria, cobertura RGB-D, detecciones, mapa de calor, JSON y nube 3D PLY.",
                 )
+                if result.get("heatmap_png"):
+                    self.send_file(
+                        chat_id, result["heatmap_png"], method="sendPhoto", field="photo",
+                        caption="Mapa de calor de cobertura de cámara y objetos identificados",
+                    )
                 if result.get("ply"):
                     self.send_file(
                         chat_id, result["ply"],
