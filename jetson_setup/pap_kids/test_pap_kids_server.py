@@ -233,19 +233,62 @@ class MissionServerTest(unittest.TestCase):
         armed = [c for c in body["checks"] if c["id"] == "armed"][0]
         self.assertFalse(armed["ok"])
 
-    def test_real_execution_disabled_even_when_ready(self):
-        token = self.unlock()
-        original = kids.DemoRobot.status
+    def _ready_robot(self):
+        original, original_explore = kids.DemoRobot.status, kids.DemoRobot.explore_status
+        original_map = kids.DemoRobot.map_live
         kids.DemoRobot.status = lambda robot: dict(original(robot), armed=True, odom_ready=True)
-        original_explore = kids.DemoRobot.explore_status
         kids.DemoRobot.explore_status = lambda robot: dict(original_explore(robot), active=False)
-        try:
-            status, body = self.post("/api/mission/start", {"token": token, "confirm": True, "mission": demo_mission()})
-        finally:
-            kids.DemoRobot.status = original
-            kids.DemoRobot.explore_status = original_explore
-        self.assertEqual(status, 501, body)
-        self.assertFalse(kids.REAL_MISSIONS_ENABLED)
+
+        def whole_room(robot):
+            robot.known = [[True] * robot.SIZE for _ in range(robot.SIZE)]
+            return original_map(robot)
+        kids.DemoRobot.map_live = whole_room
+
+        def restore():
+            kids.DemoRobot.status, kids.DemoRobot.explore_status = original, original_explore
+            kids.DemoRobot.map_live = original_map
+        self.addCleanup(restore)
+
+    def test_check_requirements_is_a_dry_run(self):
+        token = self.unlock()
+        self._ready_robot()
+        status, body = self.post("/api/mission/start", {"token": token, "confirm": True, "dry_run": True,
+                                                        "mission": demo_mission()})
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["ready"])
+        self.assertTrue(kids.REAL_MISSIONS_ENABLED)
+
+    def test_real_start_needs_legs_that_match_the_points(self):
+        token = self.unlock()
+        self._ready_robot()
+        mission = demo_mission()
+        status, body = self.post("/api/mission/start", {"token": token, "confirm": True, "mission": mission})
+        self.assertEqual(status, 400, body)
+        self.assertIn("tramos", body["error"])
+        home = [1.5, 1.5]
+        a, b = [3.0, 1.2], [4.6, 3.0]
+        wait = {"type": "wait", "seconds": 2}
+        legs = [{"label": "A", "path": [home, a], "action": wait},
+                {"label": "B", "path": [a, [4.6, 1.2], b], "action": wait},
+                {"label": "Home", "path": [b, [4.6, 1.2], home], "action": {"type": "stop"}}]
+        wrong = [dict(legs[0], path=[home, [2.5, 1.5]])] + legs[1:]
+        status, body = self.post("/api/mission/start", {"token": token, "confirm": True, "mission": mission, "legs": wrong})
+        self.assertEqual(status, 400, body)
+        self.assertIn("no termina en A", body["error"])
+        # Con tramos correctos, el robot simulado se niega a "moverse" con un mensaje claro.
+        status, body = self.post("/api/mission/start", {"token": token, "confirm": True, "mission": mission, "legs": legs})
+        self.assertEqual(status, 409, body)
+        self.assertIn("simulado", body["error"])
+
+    def test_explore_and_save_need_adult(self):
+        kids.KidsHandler.adult.lock_now()
+        self.assertEqual(self.post("/api/explore/start", {"duration_s": 300})[0], 403)
+        self.assertEqual(self.post("/api/map/save", {})[0], 403)
+        token = self.unlock()
+        self.assertEqual(self.post("/api/explore/start", {"token": token, "duration_s": 7})[0], 400)
+        status, body = self.post("/api/explore/start", {"token": token, "duration_s": 300})
+        self.assertEqual(status, 409)
+        self.assertIn("simulado", body["error"])
 
     def test_stop_works_in_any_state(self):
         kids.KidsHandler.adult.lock_now()

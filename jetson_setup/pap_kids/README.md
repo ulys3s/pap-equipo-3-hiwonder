@@ -20,6 +20,26 @@ y aprendan cómo funciona, sin poder moverlo.
 Editor de misiones de hasta cuatro puntos con simulación educativa. Uso,
 seguridad y estado de la Fase 2 en [MI_MISION.md](MI_MISION.md).
 
+## Mapas
+
+Pestaña **🗂️ Mapas**. Con PIN de adulto y la casilla de área despejada,
+**🤖 Mapear automático** borra el mapa SLAM en memoria y el robot explora solo
+(2, 5 o 10 min, tope de 25 m) con el LiDAR. Al terminar, o al pulsar
+**✋ Detener y guardar** / ALTO, el mapa se guarda solo y aparece en
+**Mis mapas** con miniatura y vista previa grande. **📥 Usar en el robot**
+lo carga con AMCL; si es el mapa que se acaba de dibujar, el robot ya queda
+ubicado. **💾 Guardar ya** guarda el mapa SLAM actual (por ejemplo, después de
+manejarlo a mano).
+
+## Misión real
+
+En **Mi misión**, **🚀 Iniciar en el robot** manda los mismos tramos que la
+simulación. El puente (`POST /mission/run`) los valida otra vez contra su mapa,
+avanza a 10 cm/s con el LiDAR vigilando al frente, hace la acción de cada punto
+(esperar, girar, foto, YOLO, LiDAR) y se detiene si la app deja de mandar el
+latido por 5 s. **Verificar requisitos** nunca mueve el robot. Se apaga con
+`PAP_KIDS_REAL_MISSIONS=0`.
+
 ## Rutas
 
 Cargar un mapa guardado, ubicar al robot y dibujar la ruta con el dedo o el

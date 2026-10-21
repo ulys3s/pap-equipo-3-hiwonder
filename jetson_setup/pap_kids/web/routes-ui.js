@@ -56,7 +56,8 @@ async function loadMapsList() {
     rui.maps = [];
   }
   const select = $("route-map-select");
-  const previous = rui.selected || (rui.nav && rui.nav.map) || data_default(rui);
+  const previous = rui.wanted || rui.selected || (rui.nav && rui.nav.map) || data_default(rui);
+  rui.wanted = null;   // mapa pedido desde la pestaña Mapas
   select.innerHTML = "";
   if (!rui.maps.length) select.add(new Option("No hay mapas guardados todavía", ""));
   rui.maps.forEach((m) => select.add(new Option(m.name + (m.has_default_route ? "  · con ruta" : ""), m.name)));

@@ -32,12 +32,19 @@ def main():
     html = html.replace('<link rel="manifest" href="manifest.webmanifest">\n', "")
     html = html.replace('href="icon.svg"', 'href="%s"' % icon)
     html = html.replace('<link rel="stylesheet" href="style.css">', "<style>\n%s</style>" % read("style.css"))
+    # Todos los <script src="*.js"> en orden, como un solo bloque en línea.
+    tags = re.findall(r'[ \t]*<script src="([\w.-]+\.js)"></script>\n?', html)
     scripts = '<script type="text/plain" id="demo-camera-data">%s</script>\n' % camera
-    scripts += "<script>\n%s\n%s\n%s\n%s\n%s</script>" % (
-        read("connect.js"), read("mission.js"), read("app.js"), read("mission-ui.js"), read("routes-ui.js"))
-    html = html.replace('<script src="connect.js"></script>\n  <script src="mission.js"></script>\n'
-                        '  <script src="app.js"></script>\n  <script src="mission-ui.js"></script>\n'
-                        '  <script src="routes-ui.js"></script>', scripts)
+    scripts += "<script>\n%s</script>\n" % "\n".join(read(name) for name in tags)
+    first = True
+
+    def inline(match):
+        nonlocal first
+        if first:
+            first = False
+            return scripts
+        return ""
+    html = re.sub(r'[ \t]*<script src="[\w.-]+\.js"></script>\n?', inline, html)
     assert "src=\"app.js\"" not in html and "style.css" not in html
 
     os.makedirs(DIST, exist_ok=True)

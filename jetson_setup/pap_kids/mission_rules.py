@@ -191,6 +191,40 @@ def validate_route_points(points, grid=None):
     return []
 
 
+LEG_END_TOLERANCE_M = 0.15
+
+
+def validate_mission_legs(mission, legs, grid=None):
+    """Tramos planeados por la app para una misión ya validada.
+
+    Cada tramo debe terminar en su punto (o en Home), llevar la acción de ese punto
+    y pasar por espacio libre. El puente vuelve a comprobarlos contra su mapa.
+    """
+    if not isinstance(legs, list) or not legs:
+        return ["Faltan los tramos planeados de la misión."]
+    points = mission["points"]
+    stops = [((p["x_m"], p["y_m"]), p["action"], p["label"]) for p in points]
+    if mission.get("return_home"):
+        first = legs[0].get("path") if isinstance(legs[0], dict) else None
+        if not isinstance(first, list) or not first or not isinstance(first[0], list) or len(first[0]) != 2:
+            return ["Tramo 1 inválido."]
+        stops.append(((first[0][0], first[0][1]), {"type": "stop"}, "Home"))
+    if len(legs) != len(stops):
+        return ["La misión necesita %d tramos y llegaron %d." % (len(stops), len(legs))]
+    for number, (leg, ((x, y), action, label)) in enumerate(zip(legs, stops), 1):
+        if not isinstance(leg, dict) or sorted(set(leg) - {"label", "path", "action"}):
+            return ["Tramo %d inválido." % number]
+        errors = validate_route_points(leg.get("path"), grid)
+        if errors:
+            return ["Camino a %s: %s" % (label, errors[0])]
+        end = leg["path"][-1]
+        if math.hypot(end[0] - x, end[1] - y) > LEG_END_TOLERANCE_M:
+            return ["El tramo %d no termina en %s." % (number, label)]
+        if leg.get("action") != action or leg.get("label") != label:
+            return ["El tramo %d no coincide con el punto %s." % (number, label)]
+    return []
+
+
 def decode_gray_png(data):
     """Decodifica PNG en escala de grises de 8 bits (lo que publica /map/live)."""
     if data[:8] != b"\x89PNG\r\n\x1a\n":

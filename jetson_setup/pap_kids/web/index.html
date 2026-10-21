@@ -44,6 +44,7 @@
 
   <nav class="tabs" role="tablist">
     <button role="tab" class="tab active" data-tab="map">🗺️ Recorrido</button>
+    <button role="tab" class="tab" data-tab="maps">🗂️ Mapas</button>
     <button role="tab" class="tab" data-tab="mission">🧭 Mi misión</button>
     <button role="tab" class="tab" data-tab="routes">🛣️ Rutas</button>
     <button role="tab" class="tab" data-tab="drive">🕹️ Manejar</button>
@@ -92,6 +93,79 @@
               <li><span class="swatch trail"></span> Camino del robot</li>
               <li><span class="swatch grid"></span> Cada cuadro mide 1 metro</li>
             </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-maps" class="panel">
+      <div class="mission-bar">
+        <span id="maps-mode-chip" class="chip chip-edit">🧭 Mapeando (SLAM)</span>
+        <span id="maps-explore-chip" class="chip chip-edit">💤 Sin mapeo automático</span>
+      </div>
+      <div class="mission-layout">
+        <div class="card mission-map-card">
+          <div class="row-between">
+            <h2 id="maps-preview-title">Vista previa</h2>
+            <span class="hint" id="maps-preview-info"></span>
+          </div>
+          <canvas id="maps-preview" width="720" height="720" aria-label="Vista previa del mapa elegido"></canvas>
+          <p id="maps-preview-empty" class="empty">Elige un mapa de la lista o mapea un espacio nuevo.</p>
+          <p id="maps-feedback" class="feedback" role="status"></p>
+          <div class="button-row">
+            <button id="maps-use" class="primary" type="button" disabled>📥 Usar en el robot</button>
+            <button id="maps-open-routes" class="secondary" type="button" disabled>🛣️ Abrir en Rutas</button>
+          </div>
+          <div class="map-key">
+            <span><i class="key-free"></i> Libre</span>
+            <span><i class="key-wall"></i> Pared u obstáculo</span>
+            <span><i class="key-recorded"></i> Recorrido del mapeo</span>
+          </div>
+        </div>
+
+        <div class="mission-side">
+          <div class="card">
+            <h2>1. Mapear un espacio nuevo</h2>
+            <p class="hint">Pon al robot en el lugar nuevo y pulsa el botón: explora solo con el LiDAR, evita paredes y, al terminar, <strong>guarda el mapa</strong> en la lista de abajo.</p>
+            <label class="speed-pick">Tiempo máximo
+              <select id="explore-duration">
+                <option value="120">2 min</option>
+                <option value="300" selected>5 min</option>
+                <option value="600">10 min</option>
+              </select>
+            </label>
+            <div class="button-row">
+              <button id="explore-start" class="primary" type="button">🤖 Mapear automático</button>
+              <button id="explore-stop" class="danger" type="button" hidden>✋ Detener y guardar</button>
+            </div>
+            <div class="mission-stats four" id="explore-stats">
+              <div><span class="mini-label">Tiempo</span><span class="mini" id="x-time">0:00</span></div>
+              <div><span class="mini-label">Recorrido</span><span class="mini" id="x-distance">0.0 m</span></div>
+              <div><span class="mini-label">Conocido</span><span class="mini" id="x-area">0 m²</span></div>
+              <div><span class="mini-label">Límite</span><span class="mini" id="x-limit">5:00</span></div>
+            </div>
+            <button id="map-save-now" class="link-button" type="button">💾 Guardar ya el mapa que se está dibujando</button>
+          </div>
+
+          <div class="card">
+            <div class="row-between">
+              <h2>2. Mis mapas</h2>
+              <span class="counter" id="maps-count">0</span>
+            </div>
+            <ul id="maps-list" class="maps-list"></ul>
+            <p id="maps-list-empty" class="hint">Todavía no hay mapas guardados.</p>
+          </div>
+
+          <div class="card real-panel">
+            <div class="adult">
+              <label for="maps-pin">PIN de adulto</label>
+              <div class="connect-row">
+                <input id="maps-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="••••">
+                <button id="maps-unlock" class="secondary" type="button">Desbloquear</button>
+              </div>
+              <p class="hint" id="maps-adult-status">🔒 Bloqueado.</p>
+              <label class="toggle"><input id="maps-confirm" type="checkbox"> Soy un adulto, el área está despejada y estoy junto al interruptor</label>
+            </div>
           </div>
         </div>
       </div>
@@ -147,7 +221,7 @@
           </div>
 
           <details class="card real-panel" id="real-panel">
-            <summary>🤖 Ejecutar en el robot real <span class="chip chip-locked">🔒 Bloqueado</span></summary>
+            <summary>🤖 Ejecutar en el robot real <span id="real-chip" class="chip chip-locked">🔒 Bloqueado</span></summary>
             <p class="hint">Para que el robot real se mueva deben cumplirse <strong>todas</strong> estas condiciones:</p>
             <ul class="checks" id="real-checks"></ul>
             <div class="adult">
@@ -162,9 +236,10 @@
             <div class="button-row">
               <button id="real-check" class="secondary" type="button">Verificar requisitos</button>
               <button id="real-start" class="primary" type="button" disabled>🚀 Iniciar en el robot</button>
+              <button id="real-stop" class="danger" type="button" hidden>✋ Detener misión</button>
             </div>
             <p class="hint" id="real-result" role="status"></p>
-            <p class="pending">⚠️ Pendiente: el robot todavía no sabe navegar a coordenadas del mapa. Hasta que esa función exista y se pruebe con supervisión, el botón real permanece deshabilitado y la misión sólo se simula.</p>
+            <p class="hint">El robot sigue el mismo camino que la simulación a 10 cm/s, se frena si el LiDAR ve algo enfrente y se detiene solo si la app deja de responder. Simula primero y quédate junto al robot.</p>
           </details>
 
           <details class="card">
@@ -448,6 +523,7 @@
   <script src="app.js"></script>
   <script src="mission-ui.js"></script>
   <script src="routes-ui.js"></script>
+  <script src="maps-ui.js"></script>
   <script src="drive-ui.js"></script>
 </body>
 </html>

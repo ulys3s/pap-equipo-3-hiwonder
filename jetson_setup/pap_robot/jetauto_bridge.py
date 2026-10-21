@@ -67,6 +67,10 @@ ROUTE_TIMEOUT_S = 900
 ROUTE_SPEED_MPS = 0.10
 ROUTE_START_MAX_M = 0.60
 ROUTE_BLOCKED_RETRIES = 4
+MISSION_MAX_LEGS = 5            # 4 puntos + regreso a Home
+MISSION_LEG_JOIN_M = 0.35       # cada tramo empieza donde terminó el anterior
+MISSION_ACTION_SECONDS = {"stop": 1.0, "photo": 2.0, "objects": 3.0, "lidar": 2.0}
+MISSION_TURNS_DEG = (90, 180, 360)
 # La app debe confirmar que sigue conectada; sin latido, la ruta se detiene.
 ROUTE_HEARTBEAT_S = 5.0
 DRIVE_MAX_LINEAR_MPS = 0.15
@@ -199,7 +203,16 @@ class JetAutoBridge(Node):
         self.route_travelled = 0.0
         self.route_trace = []
         self.route_result = None
-        self.route_heartbeat = 0.0
+        # Antes se llamaba igual que el método route_heartbeat() y lo tapaba:
+        # cada latido fallaba y la ruta se cortaba a los 5 s.
+        self.route_heartbeat_at = 0.0
+        self.route_legs = []
+        self.route_leg = 0
+        self.route_phase = None
+        self.route_events = []
+        # Último mapa guardado desde la sesión SLAM actual: al cargarlo, la pose
+        # SLAM del robot sigue siendo válida y se usa como pose inicial de AMCL.
+        self.last_saved_map = None
         self.static_map = nav.read_mode(NAV_MODE_FILE)["mode"] == "localization"
         self.last_stop_reason = "inicio"
         self.drive_cmd = (0.0, 0.0)
@@ -1230,8 +1243,11 @@ class JetAutoBridge(Node):
             "resolution": float(msg.info.resolution),
         }
 
-    def explore_slam(self, duration_s=EXPLORE_DEFAULT_SECONDS, max_distance_m=EXPLORE_DEFAULT_DISTANCE_M):
-        """Explore reachable occupancy-grid frontiers with live LiDAR protection."""
+    def explore_slam(self, duration_s=EXPLORE_DEFAULT_SECONDS, max_distance_m=EXPLORE_DEFAULT_DISTANCE_M, fresh=False):
+        """Explore reachable occupancy-grid frontiers with live LiDAR protection.
+
+        fresh=True borra el mapa SLAM en memoria para empezar un espacio nuevo.
+        """
         duration_s = int(clamp(int(duration_s), EXPLORE_MIN_SECONDS, EXPLORE_MAX_SECONDS))
         max_distance_m = clamp(float(max_distance_m), 0.5, EXPLORE_MAX_DISTANCE_M)
         with self.state_lock:
@@ -1252,7 +1268,7 @@ class JetAutoBridge(Node):
             self.static_map = False
             self._reset_slam_session(force=True)
         else:
-            self._reset_slam_session()
+            self._reset_slam_session(force=bool(fresh))
 
         vision_active = False
         vision_warning = None
@@ -1516,6 +1532,13 @@ class JetAutoBridge(Node):
     def set_nav_mode(self, mode, map_name=None):
         if self.route_active or self.exploration_active:
             raise RuntimeError("Termina la ruta o exploración actual antes de cambiar de modo")
+        handoff = None
+        if (mode == "localization" and map_name and map_name == self.last_saved_map
+                and nav.read_mode(NAV_MODE_FILE)["mode"] == "slam"):
+            try:
+                handoff = self._map_pose()   # mismo marco "map" que el mapa recién guardado
+            except RuntimeError:
+                handoff = None
         if mode == "localization":
             if not nav.map_name_ok(map_name):
                 raise ValueError("Nombre de mapa inválido")
@@ -1537,8 +1560,16 @@ class JetAutoBridge(Node):
         deadline = time.monotonic() + 40.0
         while time.monotonic() < deadline:
             with self.state_lock:
-                if self.map_msg is not None:
-                    return self.nav_status()
+                ready = self.map_msg is not None
+            if ready:
+                status = self.nav_status()
+                if handoff is not None:
+                    try:
+                        self.set_initial_pose(*handoff)
+                        status["initial_pose_from_slam"] = True
+                    except Exception as exc:
+                        self.get_logger().warning("No se pudo pasar la pose de SLAM a AMCL: %s" % exc)
+                return status
             time.sleep(0.25)
         raise RuntimeError("El mapa no se publicó después de cambiar de modo")
 
@@ -1587,11 +1618,12 @@ class JetAutoBridge(Node):
         return {"ok": True, "points": len(waypoints)}
 
     def route_heartbeat(self):
-        self.route_heartbeat = time.monotonic()
+        self.route_heartbeat_at = time.monotonic()
         return {"ok": True, "active": self.route_active}
 
     def route_status(self):
         with self.state_lock:
+            leg = self.route_legs[self.route_leg] if self.route_legs and self.route_leg < len(self.route_legs) else None
             return {
                 "ok": True,
                 "active": self.route_active,
@@ -1602,102 +1634,150 @@ class JetAutoBridge(Node):
                 "waypoints": [[round(x, 3), round(y, 3)] for x, y in self.route_waypoints],
                 "trace": [[round(x, 3), round(y, 3)] for x, y in self.route_trace[-800:]],
                 "result": self.route_result,
+                "leg": self.route_leg,
+                "legs": len(self.route_legs),
+                "label": leg["label"] if leg else None,
+                "phase": self.route_phase,
+                "events": list(self.route_events[-20:]),
             }
 
-    def route_run(self, points):
-        """Valida la ruta contra el mapa cargado y la recorre en segundo plano."""
+    def _route_precheck(self):
         with self.state_lock:
             if self.route_active or self.exploration_active:
                 raise RuntimeError("Ya hay una ruta o exploración en curso")
             msg = self.map_msg
             map_fresh = self._map_fresh(10.0)
-        if nav.read_mode(NAV_MODE_FILE)["mode"] != "localization":
-            raise RuntimeError("Primero carga un mapa guardado para navegar")
         if msg is None or not map_fresh:
             raise RuntimeError("No hay un mapa cargado reciente")
         self._motion_precheck()
+        return nav.Grid.from_msg(msg)
+
+    def route_run(self, points):
+        """Valida la ruta contra el mapa cargado y la recorre en segundo plano."""
+        if nav.read_mode(NAV_MODE_FILE)["mode"] != "localization":
+            raise RuntimeError("Primero carga un mapa guardado para navegar")
+        grid = self._route_precheck()
         if not isinstance(points, list) or len(points) < 2:
             raise ValueError("Dibuja una ruta de al menos dos puntos")
         waypoints = nav.prepare_route(points)
-        errors = nav.validate_route(waypoints, nav.Grid.from_msg(msg))
+        errors = nav.validate_route(waypoints, grid)
         if errors:
             raise ValueError(errors[0])
+        return self._start_route([{"waypoints": waypoints, "label": None, "action": None}])
+
+    def mission_run(self, legs):
+        """Recorre una misión: tramos planeados por la app y una acción al final de cada uno.
+
+        Funciona sobre el mapa SLAM en vivo o sobre un mapa guardado con AMCL. Cada
+        tramo se vuelve a validar contra el mapa del robot antes de moverse.
+        """
+        grid = self._route_precheck()
+        if not isinstance(legs, list) or not 1 <= len(legs) <= MISSION_MAX_LEGS:
+            raise ValueError("La misión debe tener entre 1 y %d tramos" % MISSION_MAX_LEGS)
+        prepared = []
+        for number, leg in enumerate(legs, 1):
+            if not isinstance(leg, dict):
+                raise ValueError("Tramo %d inválido" % number)
+            points = leg.get("path")
+            if not isinstance(points, list) or len(points) < 2:
+                raise ValueError("El tramo %d no tiene camino" % number)
+            waypoints = nav.prepare_route(points)
+            errors = nav.validate_route(waypoints, grid)
+            if errors:
+                raise ValueError("Tramo %d: %s" % (number, errors[0]))
+            if prepared and math.hypot(waypoints[0][0] - prepared[-1]["waypoints"][-1][0],
+                                       waypoints[0][1] - prepared[-1]["waypoints"][-1][1]) > MISSION_LEG_JOIN_M:
+                raise ValueError("El tramo %d no empieza donde terminó el anterior" % number)
+            prepared.append({"waypoints": waypoints, "label": str(leg.get("label") or number)[:8],
+                             "action": self._mission_action(leg.get("action"))})
+        return self._start_route(prepared)
+
+    @staticmethod
+    def _mission_action(action):
+        if action is None:
+            return None
+        if not isinstance(action, dict) or action.get("type") not in ("stop", "wait", "turn", "photo", "objects", "lidar"):
+            raise ValueError("Acción de misión desconocida")
+        kind = action["type"]
+        if kind == "wait":
+            seconds = action.get("seconds")
+            if not isinstance(seconds, int) or not 1 <= seconds <= 10:
+                raise ValueError("La espera debe ser de 1 a 10 segundos")
+            return {"type": "wait", "seconds": seconds}
+        if kind == "turn":
+            if action.get("degrees") not in MISSION_TURNS_DEG:
+                raise ValueError("El giro debe ser de 90, 180 o 360 grados")
+            return {"type": "turn", "degrees": int(action["degrees"])}
+        return {"type": kind}
+
+    def _start_route(self, legs):
         x, y, _ = self._map_pose()
-        if math.hypot(waypoints[0][0] - x, waypoints[0][1] - y) > ROUTE_START_MAX_M:
+        first = legs[0]["waypoints"][0]
+        if math.hypot(first[0] - x, first[1] - y) > ROUTE_START_MAX_M:
             raise RuntimeError("El robot está a más de %.0f cm del inicio de la ruta" % (ROUTE_START_MAX_M * 100))
         with self.state_lock:
+            if self.route_active or self.exploration_active:
+                raise RuntimeError("Ya hay una ruta o exploración en curso")
             self.route_active = True
-            self.route_waypoints = [(float(a), float(b)) for a, b in waypoints]
+            self.route_legs = legs
+            self.route_leg = 0
+            self.route_waypoints = [(float(a), float(b)) for a, b in legs[0]["waypoints"]]
             self.route_index = 0
             self.route_started = time.monotonic()
             self.route_travelled = 0.0
             self.route_trace = [(x, y)]
             self.route_result = None
-        self.route_heartbeat = time.monotonic()
+            self.route_phase = "move"
+            self.route_events = []
+        self.route_heartbeat_at = time.monotonic()
         self.mission_cancel.clear()
         threading.Thread(target=self._route_worker, daemon=True).start()
-        return {"ok": True, "started": True, "waypoints": len(waypoints)}
+        return {"ok": True, "started": True, "legs": len(legs),
+                "waypoints": sum(len(leg["waypoints"]) for leg in legs)}
+
+    def _route_guard(self):
+        """Motivo para detener la ruta ahora, o None si puede seguir."""
+        if self.mission_cancel.is_set():
+            return "cancelada por una orden de paro"
+        if time.monotonic() - self.route_heartbeat_at > ROUTE_HEARTBEAT_S:
+            return "se perdió la conexión con la app"
+        if time.monotonic() - self.route_started > ROUTE_TIMEOUT_S:
+            return "tiempo máximo de ruta alcanzado"
+        return None
+
+    def _route_event(self, text):
+        with self.state_lock:
+            self.route_events.append({"t": round(time.monotonic() - self.route_started, 1), "text": text})
 
     def _route_worker(self):
         finish, completed = "ruta terminada", False
-        blocked = 0
         try:
-            while True:
-                if self.mission_cancel.is_set():
-                    finish = "cancelada por una orden de paro"
-                    break
-                if time.monotonic() - self.route_heartbeat > ROUTE_HEARTBEAT_S:
-                    finish = "se perdió la conexión con la app"
-                    break
-                if time.monotonic() - self.route_started > ROUTE_TIMEOUT_S:
-                    finish = "tiempo máximo de ruta alcanzado"
-                    break
-                self._motion_precheck()
-                pose = self._map_pose()
+            for number, leg in enumerate(list(self.route_legs)):
                 with self.state_lock:
-                    last = self.route_trace[-1] if self.route_trace else None
-                    if last is None or math.hypot(last[0] - pose[0], last[1] - pose[1]) > 0.03:
-                        self.route_trace.append((pose[0], pose[1]))
-                    waypoints = list(self.route_waypoints)
-                    index = self.route_index
-                front = self._sector_clearance(0, 25)
-                action, value, index = nav.next_route_action(pose, waypoints, index, front, FRONT_MANEUVER_M)
-                with self.state_lock:
-                    self.route_index = index
-                if action == "done":
-                    completed = True
+                    self.route_leg = number
+                    self.route_waypoints = [(float(a), float(b)) for a, b in leg["waypoints"]]
+                    self.route_index = 0
+                    self.route_phase = "move"
+                reason = self._follow_waypoints()
+                if reason:
+                    finish = reason
                     break
-                if action == "blocked":
-                    blocked += 1
-                    if blocked > ROUTE_BLOCKED_RETRIES:
-                        finish = value
+                if leg["action"] is not None:
+                    with self.state_lock:
+                        self.route_phase = "action"
+                    reason = self._mission_do(leg)
+                    if reason:
+                        finish = reason
                         break
-                    time.sleep(1.5)  # una persona puede quitarse del camino
-                    continue
-                blocked = 0
-                if action == "turn":
-                    self.turn(value, speed_rps=EXPLORE_TURN_SPEED_RPS)
-                    continue
-                segment = min(value, max(0.0, front - FRONT_HARD_STOP_M))
-                if segment < 0.03:
-                    blocked += 1
-                    time.sleep(1.0)
-                    continue
-                try:
-                    moved = self.move(segment, speed_mps=ROUTE_SPEED_MPS)
-                except RuntimeError as exc:
-                    if "Obstáculo" not in str(exc):
-                        raise
-                    blocked += 1
-                    continue
-                with self.state_lock:
-                    self.route_travelled += abs(float(moved.get("distance_measured_m", segment)))
+            else:
+                completed = True
         except Exception as exc:
             finish = str(exc)
         finally:
             self.stop("ruta finalizada", cancel_mission=False)
             with self.state_lock:
                 self.route_active = False
+                self.route_phase = None
                 self.route_result = {
                     "completed": completed,
                     "finish_reason": "ruta completada" if completed else finish,
@@ -1705,6 +1785,133 @@ class JetAutoBridge(Node):
                     "duration_s": round(time.monotonic() - self.route_started, 1),
                 }
             self.get_logger().info("Ruta finalizada: %s" % self.route_result["finish_reason"])
+
+    def _follow_waypoints(self):
+        """Sigue los puntos del tramo actual. Devuelve None al llegar o el motivo de paro."""
+        blocked = 0
+        while True:
+            reason = self._route_guard()
+            if reason:
+                return reason
+            self._motion_precheck()
+            pose = self._map_pose()
+            with self.state_lock:
+                last = self.route_trace[-1] if self.route_trace else None
+                if last is None or math.hypot(last[0] - pose[0], last[1] - pose[1]) > 0.03:
+                    self.route_trace.append((pose[0], pose[1]))
+                waypoints = list(self.route_waypoints)
+                index = self.route_index
+            front = self._sector_clearance(0, 25)
+            action, value, index = nav.next_route_action(pose, waypoints, index, front, FRONT_MANEUVER_M)
+            with self.state_lock:
+                self.route_index = index
+            if action == "done":
+                return None
+            if action == "blocked":
+                blocked += 1
+                if blocked > ROUTE_BLOCKED_RETRIES:
+                    return value
+                time.sleep(1.5)  # una persona puede quitarse del camino
+                continue
+            blocked = 0
+            if action == "turn":
+                self.turn(value, speed_rps=EXPLORE_TURN_SPEED_RPS)
+                continue
+            segment = min(value, max(0.0, front - FRONT_HARD_STOP_M))
+            if segment < 0.03:
+                blocked += 1
+                time.sleep(1.0)
+                continue
+            try:
+                moved = self.move(segment, speed_mps=ROUTE_SPEED_MPS)
+            except RuntimeError as exc:
+                if "Obstáculo" not in str(exc):
+                    raise
+                blocked += 1
+                continue
+            with self.state_lock:
+                self.route_travelled += abs(float(moved.get("distance_measured_m", segment)))
+
+    def _mission_do(self, leg):
+        """Acción al llegar a un punto. Devuelve None si terminó o el motivo de paro."""
+        action = leg["action"]
+        kind = action["type"]
+        label = leg["label"]
+        if kind == "turn":
+            self._route_event("Punto %s: giro de %d°" % (label, action["degrees"]))
+            remaining = float(action["degrees"])
+            while remaining > 1.0:
+                reason = self._route_guard()
+                if reason:
+                    return reason
+                step = min(90.0, remaining)
+                self.turn(step, speed_rps=EXPLORE_TURN_SPEED_RPS)
+                remaining -= step
+            return None
+        if kind == "photo":
+            try:
+                saved = self.snapshot(detect=False)
+                self._route_event("Punto %s: foto guardada (%s)" % (label, os.path.basename(saved["path"])))
+            except Exception as exc:
+                self._route_event("Punto %s: no pude tomar la foto (%s)" % (label, exc))
+        elif kind == "objects":
+            try:
+                objects = self.see(6.0).get("objects", [])
+                names = sorted({str(item.get("class", "objeto")) for item in objects})
+                self._route_event("Punto %s: veo %s" % (label, ", ".join(names) if names else "ningún objeto conocido"))
+            except Exception as exc:
+                self._route_event("Punto %s: YOLO no respondió (%s)" % (label, exc))
+        elif kind == "lidar":
+            clearance = self._minimum_clearance()
+            self._route_event("Punto %s: el LiDAR ve el obstáculo más cercano a %s" % (
+                label, "%.2f m" % clearance if clearance is not None else "distancia desconocida"))
+        elif kind == "wait":
+            self._route_event("Punto %s: espero %d s" % (label, action["seconds"]))
+        else:
+            self._route_event("Punto %s: me detengo" % label)
+        seconds = action["seconds"] if kind == "wait" else MISSION_ACTION_SECONDS[kind]
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            reason = self._route_guard()
+            if reason:
+                return reason
+            time.sleep(0.2)
+        return None
+
+    def explore_start(self, duration_s=EXPLORE_DEFAULT_SECONDS, max_distance_m=EXPLORE_DEFAULT_DISTANCE_M, fresh=True):
+        """Arranca el mapeo autónomo en segundo plano y responde en cuanto empieza.
+
+        /explore/slam bloquea hasta terminar (hasta 15 min); la app necesita una
+        respuesta rápida y luego sigue el avance con /explore/status.
+        """
+        with self.state_lock:
+            if self.exploration_active or self.route_active:
+                raise RuntimeError("Ya hay una ruta o un mapeo en curso")
+        outcome = {}
+        done = threading.Event()
+
+        def worker():
+            try:
+                outcome["result"] = self.explore_slam(duration_s, max_distance_m, fresh)
+            except Exception as exc:
+                outcome["error"] = str(exc)
+                with self.state_lock:
+                    if not self.exploration_active:
+                        self.exploration_last_result = {"interrupted": True, "finish_reason": str(exc)}
+                self.get_logger().warning("Mapeo autónomo no terminó: %s" % exc)
+            finally:
+                done.set()
+
+        threading.Thread(target=worker, daemon=True).start()
+        deadline = time.monotonic() + 20.0
+        while time.monotonic() < deadline and not done.is_set():
+            with self.state_lock:
+                if self.exploration_active:
+                    return {"ok": True, "started": True}
+            time.sleep(0.1)
+        if "error" in outcome:
+            raise RuntimeError(outcome["error"])
+        return {"ok": True, "started": True, "finished": done.is_set()}
 
     def map_status(self):
         with self.state_lock:
@@ -1806,6 +2013,7 @@ class JetAutoBridge(Node):
 
         timestamp = artifact_timestamp(MAP_DIRECTORY, "mapa_", ".yaml")
         stem = os.path.join(MAP_DIRECTORY, "mapa_" + timestamp)
+        self.last_saved_map = "mapa_" + timestamp
         values = np.asarray(msg.data, dtype=np.int16).reshape(msg.info.height, msg.info.width)
         image = np.full(values.shape, 205, dtype=np.uint8)
         image[(values >= 0) & (values < 25)] = 254
@@ -2050,6 +2258,14 @@ class ApiHandler(BaseHTTPRequestHandler):
                 result = BRIDGE.route_run(body["points"])
             elif self.path == "/route/heartbeat":
                 result = BRIDGE.route_heartbeat()
+            elif self.path == "/mission/run":
+                result = BRIDGE.mission_run(body["legs"])
+            elif self.path == "/explore/start":
+                result = BRIDGE.explore_start(
+                    body.get("duration_s", EXPLORE_DEFAULT_SECONDS),
+                    body.get("max_distance_m", EXPLORE_DEFAULT_DISTANCE_M),
+                    bool(body.get("fresh", True)),
+                )
             elif self.path == "/search/local":
                 result = BRIDGE.search_local(body["target"])
             elif self.path == "/search/forward":

@@ -313,12 +313,15 @@ class DemoRobot:
         return {"ok": True, "demo": True, "objects": objects, "count": len(objects)}
 
 
-# La ejecución real de misiones necesita navegación a coordenadas en el puente,
-# que todavía no existe. Mientras sea False, /api/mission/start sólo verifica
-# requisitos y nunca envía órdenes de movimiento.
-REAL_MISSIONS_ENABLED = False
+# El puente recorre las misiones con /mission/run (los mismos controles que las
+# rutas: LiDAR al frente, latido de la app y ALTO). Se puede apagar con
+# PAP_KIDS_REAL_MISSIONS=0 para que /api/mission/start sólo verifique requisitos.
+REAL_MISSIONS_ENABLED = os.environ.get("PAP_KIDS_REAL_MISSIONS", "1").strip().lower() not in ("0", "false", "no")
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
-MAX_BODY_BYTES = 16384
+# Mapeo automático desde la app: duraciones fijas y distancia tope del puente.
+EXPLORE_DURATIONS_S = (120, 300, 600)
+EXPLORE_MAX_DISTANCE_M = 25.0
+MAX_BODY_BYTES = 65536
 
 
 class KidsHandler(BaseHTTPRequestHandler):
@@ -537,7 +540,7 @@ class KidsHandler(BaseHTTPRequestHandler):
                 "real_enabled": REAL_MISSIONS_ENABLED,
                 "adult_configured": self.adult.configured,
                 "adult_seconds_left": self.adult.remaining(),
-                "pending": "La navegación a coordenadas todavía no está implementada en el robot.",
+                "pending": None if REAL_MISSIONS_ENABLED else "La ejecución real está apagada en este robot.",
             })
         body = self._json_body()
         if body is None:
@@ -571,7 +574,7 @@ class KidsHandler(BaseHTTPRequestHandler):
             return self._send(403, {"ok": False, "error": auth_error})
         if body.get("confirm") is not True:
             return self._send(400, {"ok": False, "error": "Un adulto debe confirmar el inicio de la misión."})
-        extra = sorted(set(body) - {"token", "confirm", "mission"})
+        extra = sorted(set(body) - {"token", "confirm", "mission", "legs", "dry_run"})
         if extra:
             return self._send(400, {"ok": False, "error": "Campo no permitido: " + ", ".join(extra)})
         grid = self._current_grid()
@@ -586,8 +589,18 @@ class KidsHandler(BaseHTTPRequestHandler):
                                     "error": "El robot no cumple todos los requisitos de seguridad."})
         if not REAL_MISSIONS_ENABLED:
             return self._send(501, {"ok": False, "checks": checks,
-                                    "error": "Requisitos cumplidos, pero la navegación real a puntos aún no está habilitada."})
-        return self._send(501, {"ok": False, "error": "No implementado."})
+                                    "error": "Requisitos cumplidos, pero la ejecución real está apagada en este robot."})
+        if body.get("dry_run") is True:
+            # "Verificar requisitos" nunca mueve el robot.
+            return self._send(200, {"ok": True, "ready": True, "checks": checks})
+        leg_errors = mission_rules.validate_mission_legs(body["mission"], body.get("legs"), grid)
+        if leg_errors:
+            return self._send(400, {"ok": False, "errors": leg_errors, "error": leg_errors[0]})
+        if self.demo is not None:
+            return self._send(409, {"ok": False, "checks": checks,
+                                    "error": "Robot simulado: la misión real sólo corre en el robot."})
+        legs = [{"label": leg["label"], "path": leg["path"], "action": leg["action"]} for leg in body["legs"]]
+        return self._bridge_post("/mission/run", {"legs": legs}, 15.0)
 
     # --- Rutas sobre mapas guardados ---------------------------------------------
     def _bridge_post(self, target, payload, timeout):
@@ -679,6 +692,22 @@ class KidsHandler(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True, "demo": True, "points": len(body["points"])})
             return self._bridge_post("/routes/" + name, {"name": str(body.get("name", "Ruta"))[:40],
                                                          "points": body["points"]}, 10.0)
+        if path == "/api/explore/start":
+            error = only("duration_s", "fresh")
+            duration = body.get("duration_s", 300)
+            if error or duration not in EXPLORE_DURATIONS_S or not isinstance(body.get("fresh", True), bool):
+                return self._send(400, {"ok": False, "error": error or "Duración de mapeo inválida"})
+            if robot:
+                return self._send(409, {"ok": False, "error": "Robot simulado: el mapeo automático sólo corre en el robot."})
+            return self._bridge_post("/explore/start", {"duration_s": duration, "max_distance_m": EXPLORE_MAX_DISTANCE_M,
+                                                        "fresh": body.get("fresh", True)}, 30.0)
+        if path == "/api/map/save":
+            error = only()
+            if error:
+                return self._send(400, {"ok": False, "error": error})
+            if robot:
+                return self._send(409, {"ok": False, "error": "Robot simulado: no hay mapa real que guardar."})
+            return self._bridge_post("/map/save", {}, 30.0)
         if path == "/api/drive":
             error = only("linear_mps", "angular_rps")
             values = [body.get("linear_mps"), body.get("angular_rps")]
@@ -725,7 +754,8 @@ class KidsHandler(BaseHTTPRequestHandler):
                     "/api/adult/unlock", "/api/adult/lock"):
             return self._mission(method, path)
         if (path in ("/api/maps", "/api/nav/status", "/api/route/status", "/api/nav/mode",
-                     "/api/nav/initial_pose", "/api/route/run", "/api/route/heartbeat", "/api/drive")
+                     "/api/nav/initial_pose", "/api/route/run", "/api/route/heartbeat", "/api/drive",
+                     "/api/explore/start", "/api/map/save")
                 or path.startswith("/api/maps/") or path.startswith("/api/routes/")):
             return self._nav(method, path)
         if path.startswith("/api/"):

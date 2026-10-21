@@ -1,7 +1,8 @@
 "use strict";
 
 // Interfaz de "Mi misión". Usa mission.js (lógica) y app.js (mapa, api, toast).
-// La ejecución real está bloqueada: sólo se simula y se verifican requisitos.
+// La ejecución real pide PIN, confirmación y todos los requisitos; el robot recorre
+// los mismos tramos que se simulan y la app manda un latido mientras avanza.
 
 const MISSION_STORE_KEY = "pap-kids-mission-current";
 const MISSIONS_SAVED_KEY = "pap-kids-missions";
@@ -21,6 +22,9 @@ const mui = {
   adultExpires: 0,
   realChecks: null,
   shownEvents: 0,
+  realActive: false,
+  realStatus: null,
+  realBusy: false,
 };
 
 function storageGet(key) {
@@ -522,7 +526,7 @@ function onEmergencyStop() {
 }
 
 function onConnectionLost() {
-  // Una misión real se cancelaría con paro; la simulación sigue porque es local.
+  // Sin conexión se pide paro; el robot también se detiene solo sin latido.
   if (mui.realActive) {
     mui.realActive = false;
     api("/api/stop", { method: "POST" }).catch(() => {});
@@ -539,7 +543,8 @@ const REAL_CHECKS = [
   ["odom", "Odometría reciente"],
   ["map", "Mapa SLAM reciente"],
   ["idle", "Sin otra misión activa"],
-  ["nav", "Navegación a coordenadas instalada"],
+  ["pose", "El robot sabe dónde está en el mapa"],
+  ["plan", "Hay un camino libre a todos los puntos"],
 ];
 
 function renderRealChecks() {
@@ -555,8 +560,9 @@ function renderRealChecks() {
     lidar: server.lidar ?? !!status.lidar_ready,
     odom: server.odom ?? !!status.odom_ready,
     map: server.map ?? !!status.map_ready,
-    idle: server.idle ?? !state.missionActive,
-    nav: false,
+    idle: (server.idle ?? !state.missionActive) && !mui.realActive,
+    pose: !!(state.map && state.map.robot),
+    plan: !!mui.plan,
   };
   const list = $("real-checks");
   list.innerHTML = "";
@@ -569,8 +575,11 @@ function renderRealChecks() {
   const left = Math.max(0, Math.round((mui.adultExpires - Date.now()) / 1000));
   $("adult-status").textContent = adultOk ? "🔓 Desbloqueado por " + formatTime(left) + "." : "🔒 Bloqueado. El desbloqueo dura 5 minutos.";
   if (!adultOk && mui.adultToken) { mui.adultToken = null; $("adult-confirm").checked = false; }
-  // Siempre deshabilitado mientras falte la navegación a coordenadas.
-  $("real-start").disabled = true;
+  $("real-start").disabled = mui.realBusy || mui.realActive || simRunning() || !REAL_CHECKS.every(([id]) => values[id]);
+  $("real-stop").hidden = !mui.realActive;
+  const chip = $("real-chip");
+  chip.className = "chip " + (mui.realActive ? "chip-running" : adultOk ? "chip-ready" : "chip-locked");
+  chip.textContent = mui.realActive ? "🚀 En marcha" : adultOk ? "🔓 Desbloqueado" : "🔒 Bloqueado";
 }
 
 let unlockBusy = false;
@@ -601,9 +610,10 @@ $("real-check").addEventListener("click", async () => {
   $("real-check").disabled = true;
   $("real-result").textContent = "Verificando…";
   try {
-    await api("/api/mission/start", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: mui.adultToken, confirm: $("adult-confirm").checked, mission: mui.mission }) });
-    $("real-result").textContent = "Requisitos cumplidos.";
+    const result = await api("/api/mission/start", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: mui.adultToken, confirm: $("adult-confirm").checked, mission: mui.mission, dry_run: true }) });
+    if (result.checks) mui.realChecks = result.checks;
+    $("real-result").textContent = "✅ Requisitos cumplidos. Ya puedes pulsar “Iniciar en el robot”.";
   } catch (e) {
     if (e.data && e.data.checks) mui.realChecks = e.data.checks;
     const extra = e.data && e.data.errors ? " " + e.data.errors.slice(1, 3).join(" ") : "";
@@ -616,6 +626,73 @@ $("real-check").addEventListener("click", async () => {
 });
 
 $("adult-confirm").addEventListener("change", renderRealChecks);
+
+// --- Robot real: ejecutar -------------------------------------------------------------
+function missionLegs() {
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  return mui.plan.legs.map((leg) => ({ label: leg.label, action: leg.action, path: leg.path.map((p) => [r3(p.x), r3(p.y)]) }));
+}
+
+$("real-start").addEventListener("click", async () => {
+  if (mui.realBusy || mui.realActive) return;
+  replan();
+  if (!mui.plan) { $("real-result").textContent = "⚠️ " + (mui.planError || "Agrega al menos un punto."); return; }
+  mui.realBusy = true;
+  renderRealChecks();
+  $("real-result").textContent = "Enviando la misión al robot…";
+  try {
+    await api("/api/mission/start", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: mui.adultToken, confirm: $("adult-confirm").checked, mission: mui.mission, legs: missionLegs() }) });
+    $("adult-confirm").checked = false;   // cada misión pide confirmar de nuevo
+    mui.realActive = true;
+    mui.realStatus = null;
+    $("real-result").textContent = "🚀 El robot va hacia el punto A. ALTO lo detiene en cualquier momento.";
+    feedback("🚀 Misión real en marcha.", "good");
+    pollRealMission();
+  } catch (e) {
+    if (e.data && e.data.checks) mui.realChecks = e.data.checks;
+    $("real-result").textContent = "❌ " + e.message;
+  } finally {
+    mui.realBusy = false;
+    renderRealChecks();
+  }
+});
+
+$("real-stop").addEventListener("click", () => {
+  api("/api/stop", { method: "POST" }).catch(() => {});
+  $("real-result").textContent = "✋ Pediste detener la misión.";
+});
+
+let realFailures = 0;
+async function pollRealMission() {
+  if (!mui.realActive) return;
+  try {
+    mui.realStatus = await api("/api/route/status", { timeoutMs: 4000 });
+    realFailures = 0;
+  } catch (e) {
+    realFailures += 1;
+    if (realFailures >= 3) onConnectionLost();
+  }
+  const st = mui.realStatus;
+  if (st && st.active) {
+    // Latido: sin él, el robot se detiene solo a los 5 s.
+    api("/api/route/heartbeat", { method: "POST", timeoutMs: 3000, headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
+    const target = st.label === "Home" ? "Home" : "el punto " + (st.label || "?");
+    $("real-result").textContent = (st.phase === "action" ? "⏳ Haciendo la acción en " : "🚗 Yendo a ") + target
+      + " · " + (st.travelled_m || 0).toFixed(1) + " m recorridos.";
+    $("m-current").textContent = st.label || "–";
+    const events = st.events || [];
+    if (events.length) feedback("🤖 " + events[events.length - 1].text, "good");
+  } else if (st && st.result) {
+    mui.realActive = false;
+    const ok = st.result.completed;
+    $("real-result").textContent = (ok ? "🏁 ¡Misión completada! " : "⛔ La misión se detuvo: " + st.result.finish_reason + ". ")
+      + (st.result.travelled_m || 0).toFixed(1) + " m en " + formatTime(st.result.duration_s || 0) + ".";
+    if (ok) { toast("🏁 ¡El robot terminó la misión!"); if (typeof celebrate === "function") celebrate(); }
+  }
+  renderRealChecks();
+  if (mui.realActive) setTimeout(pollRealMission, 700);
+}
 
 // --- Guardar, exportar, importar ------------------------------------------------------
 function savedMissions() {

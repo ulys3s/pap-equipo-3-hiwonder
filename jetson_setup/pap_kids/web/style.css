@@ -434,3 +434,25 @@ details.card label.toggle { display: flex; }
 .drive-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .drive-btn.stop-btn { border-color: var(--stop); }
 #drive-map { width: 100%; height: auto; border-radius: 12px; }
+
+/* --- Misión real ---------------------------------------------------------------- */
+#real-chip { font-size: 0.8rem; padding: 2px 8px; margin-left: 6px; }
+.danger {
+  background: var(--stop); color: #fff; border: none; border-radius: 14px;
+  padding: 12px 20px; font: inherit; font-weight: 800; cursor: pointer; min-height: 48px;
+}
+
+/* --- Mapas -------------------------------------------------------------------- */
+#maps-preview { width: 100%; height: auto; aspect-ratio: 1; max-width: 100%; border-radius: 12px; display: block; background: var(--map-unknown); }
+.key-free { width: 14px; height: 14px; border-radius: 3px; background: var(--map-free); border: 1px solid var(--line); }
+.key-wall { width: 14px; height: 14px; border-radius: 3px; background: var(--map-wall); }
+.maps-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; max-height: 460px; overflow-y: auto; }
+.maps-list button {
+  width: 100%; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; align-items: center; text-align: left;
+  padding: 6px; border-radius: 12px; border: 2px solid var(--line); background: var(--card); color: var(--ink); font: inherit; cursor: pointer;
+}
+.maps-list button.selected { border-color: var(--accent); background: var(--accent-soft); }
+.maps-list canvas { width: 64px; height: 64px; border-radius: 8px; background: var(--map-unknown); display: block; }
+.maps-list strong { display: block; font-size: 0.95rem; }
+.maps-list small { color: var(--muted); }
+.maps-badge { display: inline-block; font-size: 0.75rem; font-weight: 800; color: var(--good); margin-left: 4px; }
