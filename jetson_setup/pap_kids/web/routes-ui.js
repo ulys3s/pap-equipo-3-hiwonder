@@ -598,7 +598,7 @@ document.querySelector('[data-tab="routes"]').addEventListener("click", () => {
   requestAnimationFrame(drawRoutes);
 });
 if (location.hash === "#rutas") document.querySelector('[data-tab="routes"]').click();
-setInterval(() => { if ($("tab-routes").classList.contains("active")) { pollNav(); pollRoute(); } }, 1500);
+setInterval(() => { if ($("tab-routes").classList.contains("active")) { pollNav(); pollRoute(); } }, 700);
 setInterval(() => { if ($("tab-routes").classList.contains("active")) renderRoutes(); }, 1000);
 renderNav();
 renderRoutes();

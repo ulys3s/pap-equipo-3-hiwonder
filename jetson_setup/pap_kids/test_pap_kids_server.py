@@ -170,6 +170,33 @@ class MissionServerTest(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("no permitido", body["error"])
 
+    def test_drive_requires_adult(self):
+        kids.KidsHandler.adult.lock_now()
+        status, _ = self.post("/api/drive", {"linear_mps": 0.1, "angular_rps": 0.0})
+        self.assertEqual(status, 403)
+
+    def test_drive_rejects_extra_fields_and_bad_speeds(self):
+        token = self.unlock()
+        self.assertEqual(self.post("/api/drive", {"token": token, "linear_mps": "x", "angular_rps": 0})[0], 400)
+        self.assertEqual(self.post("/api/drive", {"token": token, "linear_mps": 0.1, "angular_rps": 0,
+                                                  "seconds": 300})[0], 400)
+
+    def test_demo_drive_moves_and_stops_at_walls(self):
+        robot = kids.KidsHandler.demo
+        robot.route = None
+        robot.fixed_pose = (2.0, 3.0, 0.0)   # mesa del cuarto simulado empieza en x=2.6
+        token = self.unlock()
+        status, body = self.post("/api/drive", {"token": token, "linear_mps": 0.1, "angular_rps": 0})
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["moving"])
+        self.assertGreater(robot.fixed_pose[0], 2.0)
+        robot.fixed_pose = (2.4, 3.0, 0.0)
+        status, body = self.post("/api/drive", {"token": token, "linear_mps": 0.1, "angular_rps": 0})
+        self.assertFalse(body["moving"])
+        self.assertIn("pared", body["blocked"])
+        self.assertEqual(robot.fixed_pose[0], 2.4)
+        robot.fixed_pose = None
+
     def test_start_requires_adult(self):
         kids.KidsHandler.adult.lock_now()
         status, body = self.post("/api/mission/start", {"confirm": True, "mission": demo_mission()})

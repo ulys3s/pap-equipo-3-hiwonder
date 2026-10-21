@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Servidor de la app STEAM para niños: sirve la web y expone sólo lecturas y paro.
+"""Servidor de la app STEAM para niños: sirve la web, lecturas, paro y órdenes de adulto.
 
-La app nunca puede armar ni mover el robot. El servidor reenvía a la API PAP
-(127.0.0.1:8765) únicamente las rutas de la lista blanca; cualquier otra ruta
-responde 404. Con --demo genera datos simulados y no necesita ROS ni el robot.
+La app nunca puede armar el robot. Recorrer rutas y manejarlo a mano exige el
+PIN de un adulto, y el puente sólo obedece si el robot está armado. El servidor
+reenvía a la API PAP (127.0.0.1:8765) únicamente las rutas de la lista blanca;
+cualquier otra ruta responde 404. Con --demo genera datos simulados y no necesita ROS ni el robot.
 """
 
 import argparse
@@ -245,6 +246,32 @@ class DemoRobot:
                 "trace": getattr(self, "route_trace", [])[-800:], "result": self.route_result,
                 "travelled_m": 0.0, "index": 0, "total": 0,
                 "elapsed_s": round(time.monotonic() - self.route[1], 1) if self.route else None}
+
+    def drive(self, linear, angular):
+        """Conducción manual simulada: avanza un paso corto si el mapa lo permite."""
+        if self.route is not None:
+            raise RuntimeError("Hay una ruta en curso")
+        if self.fixed_pose is None:
+            self.fixed_pose = self.pose()
+        x, y, yaw = self.fixed_pose
+        dt = 0.15
+        yaw += max(-0.6, min(0.6, angular)) * dt
+        linear = max(-0.15, min(0.15, linear))
+        if abs(linear) >= 0.005:
+            sign = 1.0 if linear > 0 else -1.0
+            for step in range(1, 7):
+                for lateral in (-0.13, 0.0, 0.13):
+                    px = x + sign * step * 0.05 * math.cos(yaw) - lateral * math.sin(yaw)
+                    py = y + sign * step * 0.05 * math.sin(yaw) + lateral * math.cos(yaw)
+                    i, j = int(py / self.RESOLUTION), int(px / self.RESOLUTION)
+                    if not (0 <= i < self.SIZE and 0 <= j < self.SIZE) or self.truth[i][j] == 0:
+                        self.fixed_pose = (x, y, yaw)
+                        return {"ok": True, "demo": True, "moving": False,
+                                "blocked": "Hay una pared u obstáculo en el mapa"}
+            x += linear * dt * math.cos(yaw)
+            y += linear * dt * math.sin(yaw)
+        self.fixed_pose = (x, y, yaw)
+        return {"ok": True, "demo": True, "moving": True, "blocked": None}
 
     def route_stop(self):
         if self.route is not None:
@@ -652,6 +679,14 @@ class KidsHandler(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True, "demo": True, "points": len(body["points"])})
             return self._bridge_post("/routes/" + name, {"name": str(body.get("name", "Ruta"))[:40],
                                                          "points": body["points"]}, 10.0)
+        if path == "/api/drive":
+            error = only("linear_mps", "angular_rps")
+            values = [body.get("linear_mps"), body.get("angular_rps")]
+            if error or not all(mission_rules._is_number(v) for v in values):
+                return self._send(400, {"ok": False, "error": error or "Velocidad inválida"})
+            if robot:
+                return self._demo_call(robot.drive, *values)
+            return self._bridge_post("/drive", {"linear_mps": values[0], "angular_rps": values[1]}, 2.0)
         if path == "/api/route/run":
             error = only("confirm", "points")
             if error:
@@ -690,7 +725,7 @@ class KidsHandler(BaseHTTPRequestHandler):
                     "/api/adult/unlock", "/api/adult/lock"):
             return self._mission(method, path)
         if (path in ("/api/maps", "/api/nav/status", "/api/route/status", "/api/nav/mode",
-                     "/api/nav/initial_pose", "/api/route/run", "/api/route/heartbeat")
+                     "/api/nav/initial_pose", "/api/route/run", "/api/route/heartbeat", "/api/drive")
                 or path.startswith("/api/maps/") or path.startswith("/api/routes/")):
             return self._nav(method, path)
         if path.startswith("/api/"):

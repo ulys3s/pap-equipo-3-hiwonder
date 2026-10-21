@@ -301,6 +301,35 @@ def next_route_action(pose, waypoints, index, front_clearance, maneuver_m):
     return "move", min(ROUTE_SEGMENT_M, dist), index
 
 
+DRIVE_LOOKAHEAD_M = 0.30        # centro del robot -> 15 cm de cuerpo + 15 cm de margen
+DRIVE_HALF_WIDTH_M = 0.13
+
+
+def drive_block(grid, x, y, yaw, linear, allow_unknown=False, lookahead_m=DRIVE_LOOKAHEAD_M):
+    """Motivo para no avanzar en conducción manual, o None si el camino está libre.
+
+    Revisa en el mapa una franja del ancho del robot delante (o detrás) de él.
+    Girar en su lugar no se revisa aquí: lo cuida el LiDAR.
+    """
+    if abs(linear) < 0.005:
+        return None
+    sign = 1.0 if linear > 0 else -1.0
+    c, s = math.cos(yaw), math.sin(yaw)
+    step = max(grid.resolution, 0.03)
+    distance = step
+    while distance <= lookahead_m + 1e-9:
+        for lateral in (-DRIVE_HALF_WIDTH_M, 0.0, DRIVE_HALF_WIDTH_M):
+            px = x + sign * distance * c - lateral * s
+            py = y + sign * distance * s + lateral * c
+            kind = grid.kind(*grid.to_cell(px, py))
+            if kind == "occupied":
+                return "Hay una pared u obstáculo en el mapa"
+            if kind != "free" and not allow_unknown:
+                return "Esa zona no está explorada en el mapa"
+        distance += step
+    return None
+
+
 def load_trace(directory, map_name, max_points=400):
     """Recorrido grabado durante el mapeo (<mapa>_recorrido.csv), simplificado."""
     if not map_name_ok(map_name):

@@ -1,8 +1,8 @@
 "use strict";
 
-// App de sólo lectura: el servidor no expone ninguna ruta de movimiento.
+// Lecturas en tiempo real; mover el robot (rutas, manejo) exige el PIN de un adulto.
 const POLL_STATUS_MS = 1000;
-const POLL_MAP_MS = 2000;
+const POLL_MAP_MS = 1000;
 const POLL_CAMERA_MS = 1000;
 const TRAIL_MAX = 400;
 const AREA_BAR_MAX_M2 = 60;
@@ -92,7 +92,6 @@ async function pollStatus() {
 
 // --- Mapa -------------------------------------------------------------------
 const mapCanvas = $("map");
-const mapCtx = mapCanvas.getContext("2d");
 
 function cssColor(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -112,7 +111,18 @@ function decodeImage(src) {
   });
 }
 
+let mapPolling = false;
 async function pollMap() {
+  if (mapPolling) return;
+  mapPolling = true;
+  try {
+    await pollMapOnce();
+  } finally {
+    mapPolling = false;
+  }
+}
+
+async function pollMapOnce() {
   let map;
   try {
     map = await api("/api/map/live");
@@ -166,12 +176,14 @@ async function pollMap() {
     originX: map.origin.x_m, originY: map.origin.y_m, cells: gray,
   };
   drawMap(off, map, bounds);
+  if (typeof onDriveMapUpdated === "function") onDriveMapUpdated(off, map, bounds);
   if (typeof onMissionMapUpdated === "function") onMissionMapUpdated();
   $("known-area").textContent = state.knownArea.toFixed(1) + " m²";
   $("known-bar").style.width = Math.min(100, state.knownArea * 100 / AREA_BAR_MAX_M2) + "%";
 }
 
-function drawMap(off, map, bounds) {
+function drawMap(off, map, bounds, canvas = mapCanvas, overlay = null) {
+  const mapCtx = canvas.getContext("2d");
   const margin = 15;
   let x0 = 0, y0 = 0, side = Math.max(map.width, map.height);
   if (bounds) {
@@ -181,7 +193,7 @@ function drawMap(off, map, bounds) {
     x0 = Math.round((bounds.minX + bounds.maxX) / 2 - side / 2);
     y0 = Math.round((bounds.minY + bounds.maxY) / 2 - side / 2);
   }
-  const W = mapCanvas.width;
+  const W = canvas.width;
   const scale = W / side;
   mapCtx.fillStyle = cssColor("--map-unknown");
   mapCtx.fillRect(0, 0, W, W);
@@ -256,6 +268,7 @@ function drawMap(off, map, bounds) {
     mapCtx.textBaseline = "middle";
     mapCtx.fillText("🤖", cx, cy - r * 1.9);
   }
+  if (overlay) overlay(mapCtx, toCanvas, scale / map.resolution_m);
 }
 
 // --- Misión de exploración -------------------------------------------------

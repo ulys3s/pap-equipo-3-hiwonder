@@ -136,5 +136,22 @@ class StorageTest(unittest.TestCase):
             self.assertEqual(nav.read_mode(path), {"mode": "localization", "map": "/x/mapa.yaml"})
 
 
+class DriveBlockTest(unittest.TestCase):
+    def test_free_path_is_allowed(self):
+        self.assertIsNone(nav.drive_block(room(), 1.0, 1.0, 0.0, 0.1))
+
+    def test_table_ahead_blocks_forward_but_not_backward(self):
+        # Mesa empieza en x=2.5; el robot en x=2.3 mirando hacia +x.
+        self.assertIn("pared", nav.drive_block(room(), 2.3, 3.0, 0.0, 0.1))
+        self.assertIsNone(nav.drive_block(room(), 2.3, 3.0, 0.0, -0.1))
+
+    def test_unknown_blocks_only_on_saved_maps(self):
+        self.assertIn("explorada", nav.drive_block(room(), 4.4, 5.3, 0.0, 0.1))
+        self.assertIsNone(nav.drive_block(room(), 4.4, 5.3, 0.0, 0.1, allow_unknown=True))
+
+    def test_turning_in_place_is_not_checked_on_the_map(self):
+        self.assertIsNone(nav.drive_block(room(), 2.3, 3.0, 0.0, 0.0))
+
+
 if __name__ == "__main__":
     unittest.main()

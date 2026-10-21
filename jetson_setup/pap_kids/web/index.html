@@ -46,6 +46,7 @@
     <button role="tab" class="tab active" data-tab="map">🗺️ Recorrido</button>
     <button role="tab" class="tab" data-tab="mission">🧭 Mi misión</button>
     <button role="tab" class="tab" data-tab="routes">🛣️ Rutas</button>
+    <button role="tab" class="tab" data-tab="drive">🕹️ Manejar</button>
     <button role="tab" class="tab" data-tab="eyes">👀 Ojos</button>
     <button role="tab" class="tab" data-tab="challenges">🎯 Retos</button>
     <button role="tab" class="tab" data-tab="learn">📚 Aprende</button>
@@ -275,6 +276,56 @@
       </div>
     </section>
 
+    <section id="tab-drive" class="panel">
+      <div class="mission-bar">
+        <span id="drive-chip" class="chip chip-locked">🔒 Bloqueado</span>
+        <span id="drive-map-chip" class="chip chip-edit">🗺️ Sin mapa</span>
+      </div>
+      <div class="mission-layout">
+        <div class="card mission-map-card">
+          <canvas id="drive-map" width="600" height="600" aria-label="Mapa en tiempo real mientras manejas"></canvas>
+          <p id="drive-feedback" class="feedback" role="status"></p>
+          <div class="map-key">
+            <span><i class="key-real"></i> Por donde va el carrito</span>
+            <span><i class="key-blocked"></i> No puede pasar</span>
+          </div>
+        </div>
+        <div class="side">
+          <div class="card">
+            <h2>Manejo manual</h2>
+            <p class="hint">Mantén presionada una flecha (o usa las flechas del teclado). Al soltarla, el robot se detiene. No avanza hacia paredes ni hacia zonas que el mapa guardado no conoce.</p>
+            <div class="dpad" id="dpad">
+              <span></span>
+              <button class="drive-btn" type="button" data-linear="1" data-angular="0" aria-label="Avanzar">⬆️</button>
+              <span></span>
+              <button class="drive-btn" type="button" data-linear="0" data-angular="1" aria-label="Girar a la izquierda">↺</button>
+              <button id="drive-stop" class="drive-btn stop-btn" type="button" aria-label="Detener">✋</button>
+              <button class="drive-btn" type="button" data-linear="0" data-angular="-1" aria-label="Girar a la derecha">↻</button>
+              <span></span>
+              <button class="drive-btn" type="button" data-linear="-1" data-angular="0" aria-label="Retroceder">⬇️</button>
+              <span></span>
+            </div>
+            <label class="toggle">Velocidad
+              <input id="drive-speed" type="range" min="0.05" max="0.15" step="0.01" value="0.10">
+              <span id="drive-speed-label">10 cm/s</span>
+            </label>
+          </div>
+          <div class="card real-panel">
+            <ul class="checks" id="drive-checks"></ul>
+            <div class="adult">
+              <label for="drive-pin">PIN de adulto</label>
+              <div class="connect-row">
+                <input id="drive-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="••••">
+                <button id="drive-unlock" class="secondary" type="button">Desbloquear</button>
+              </div>
+              <p class="hint" id="drive-adult-status">🔒 Bloqueado.</p>
+              <label class="toggle"><input id="drive-confirm" type="checkbox"> Soy un adulto, el área está despejada y estoy junto al interruptor</label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="tab-eyes" class="panel">
       <div class="eyes-layout">
         <div class="card">
@@ -397,5 +448,6 @@
   <script src="app.js"></script>
   <script src="mission-ui.js"></script>
   <script src="routes-ui.js"></script>
+  <script src="drive-ui.js"></script>
 </body>
 </html>

@@ -422,3 +422,15 @@ details.card label.toggle { display: flex; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .static-events { margin-top: 8px; }
 .key-recorded { width: 26px; border-top: 4px dotted var(--muted); }
+
+/* --- Manejar ------------------------------------------------------------------ */
+.key-blocked { width: 14px; height: 14px; border-radius: 50%; background: var(--stop); opacity: 0.7; }
+.dpad { display: grid; grid-template-columns: repeat(3, 72px); grid-template-rows: repeat(3, 72px); gap: 8px; justify-content: center; margin: 12px 0; }
+.drive-btn {
+  font-size: 30px; border-radius: 16px; border: 2px solid var(--accent); background: var(--card); color: var(--ink);
+  touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer;
+}
+.drive-btn.pressed { background: var(--accent); color: #fff; }
+.drive-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.drive-btn.stop-btn { border-color: var(--stop); }
+#drive-map { width: 100%; height: auto; border-radius: 12px; }

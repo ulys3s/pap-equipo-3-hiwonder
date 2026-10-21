@@ -69,6 +69,10 @@ ROUTE_START_MAX_M = 0.60
 ROUTE_BLOCKED_RETRIES = 4
 # La app debe confirmar que sigue conectada; sin latido, la ruta se detiene.
 ROUTE_HEARTBEAT_S = 5.0
+DRIVE_MAX_LINEAR_MPS = 0.15
+DRIVE_MAX_ANGULAR_RPS = 0.60
+DRIVE_COMMAND_TTL_S = 0.45      # sin una orden nueva en este tiempo, el robot se detiene
+DRIVE_PERIOD_S = 0.08
 MAP_PREVIEW_MAX_PX = 1200
 EXPLORE_MIN_SECONDS = 60
 EXPLORE_MAX_SECONDS = 900
@@ -198,6 +202,11 @@ class JetAutoBridge(Node):
         self.route_heartbeat = 0.0
         self.static_map = nav.read_mode(NAV_MODE_FILE)["mode"] == "localization"
         self.last_stop_reason = "inicio"
+        self.drive_cmd = (0.0, 0.0)
+        self.drive_until = 0.0
+        self.drive_active = False
+        self.drive_block_reason = None
+        self.drive_grid = (None, None)
 
         self.cmd_pub = self.create_publisher(Twist, "/controller/cmd_vel", 1)
         self.initial_pose_pub = self.create_publisher(PoseWithCovarianceStamped, "/initialpose", 1)
@@ -560,6 +569,8 @@ class JetAutoBridge(Node):
                 "minimum_battery_percent": BATTERY_MIN_PERCENT,
                 "last_stop_reason": self.last_stop_reason,
                 "route_active": self.route_active,
+                "drive_active": self.drive_active,
+                "drive_block": self.drive_block_reason,
                 "nav_mode": nav.read_mode(NAV_MODE_FILE)["mode"],
             }
             if odom is not None:
@@ -695,6 +706,99 @@ class JetAutoBridge(Node):
                 raise
             finally:
                 self.stop(self.last_stop_reason, cancel_mission=False)
+
+    # --- Conducción manual ----------------------------------------------------------
+    def _drive_block(self, linear, angular):
+        """Motivo para no obedecer la orden manual, o None. Combina LiDAR y mapa."""
+        if abs(linear) >= 0.005:
+            clearance = self._nearest(1 if linear > 0 else -1)
+            if clearance is None:
+                return "Se perdió el LiDAR"
+            if clearance < FRONT_HARD_STOP_M:
+                return "Obstáculo a %.0f cm" % (clearance * 100)
+        elif abs(angular) >= 0.01:
+            clearance = self._minimum_clearance()
+            if clearance is None or clearance < TURN_HARD_STOP_M:
+                return "No hay espacio para girar"
+        with self.state_lock:
+            msg = self.map_msg
+            fresh = self._map_fresh(10.0)
+            cached_msg, grid = self.drive_grid
+        if msg is None or not fresh:
+            return "No hay un mapa cargado"
+        if cached_msg is not msg:
+            grid = nav.Grid.from_msg(msg)
+            with self.state_lock:
+                self.drive_grid = (msg, grid)
+        try:
+            x, y, yaw = self._map_pose()
+        except RuntimeError:
+            return "El robot no está ubicado en el mapa"
+        # Mientras se mapea con SLAM lo desconocido es justo lo que se explora;
+        # con un mapa guardado sólo se puede ir por espacio libre conocido.
+        return nav.drive_block(grid, x, y, yaw, linear, allow_unknown=not self.static_map)
+
+    def drive(self, linear, angular):
+        linear, angular = float(linear), float(angular)
+        if not (math.isfinite(linear) and math.isfinite(angular)):
+            raise ValueError("Velocidad inválida")
+        linear = clamp(linear, -DRIVE_MAX_LINEAR_MPS, DRIVE_MAX_LINEAR_MPS)
+        angular = clamp(angular, -DRIVE_MAX_ANGULAR_RPS, DRIVE_MAX_ANGULAR_RPS)
+        with self.state_lock:
+            if self.route_active or self.exploration_active:
+                raise RuntimeError("Hay una ruta o exploración en curso")
+        self._motion_precheck()
+        reason = self._drive_block(linear, angular)
+        with self.state_lock:
+            self.drive_block_reason = reason
+            if reason:
+                self.drive_until = 0.0
+            else:
+                self.drive_cmd = (linear, angular)
+                self.drive_until = time.monotonic() + DRIVE_COMMAND_TTL_S
+            start_worker = not reason and not self.drive_active
+        if reason:
+            return {"ok": True, "moving": False, "blocked": reason}
+        if start_worker:
+            if not self.motion_lock.acquire(blocking=False):
+                raise RuntimeError("El robot ya se está moviendo")
+            with self.state_lock:
+                self.drive_active = True
+            threading.Thread(target=self._drive_worker, daemon=True).start()
+        return {"ok": True, "moving": True, "blocked": None, "linear": linear, "angular": angular}
+
+    def _drive_worker(self):
+        reason = "conducción manual terminada"
+        with self.state_lock:
+            generation = self.stop_generation
+        try:
+            while True:
+                with self.state_lock:
+                    if self.stop_generation != generation:
+                        reason = "orden de paro"
+                        break
+                    if time.monotonic() > self.drive_until:
+                        break
+                    linear, angular = self.drive_cmd
+                self._motion_precheck()
+                block = self._drive_block(linear, angular)
+                if block:
+                    with self.state_lock:
+                        self.drive_block_reason = block
+                    reason = block
+                    break
+                self._publish(linear, angular)
+                time.sleep(DRIVE_PERIOD_S)
+        except Exception as exc:
+            reason = str(exc)
+            with self.state_lock:
+                self.drive_block_reason = reason
+        finally:
+            with self.state_lock:
+                self.drive_active = False
+                self.drive_until = 0.0
+            self.motion_lock.release()
+            self.stop(reason, cancel_mission=False)
 
     def _call_trigger(self, client, timeout=3.0):
         if not client.wait_for_service(timeout_sec=timeout):
@@ -1925,6 +2029,8 @@ class ApiHandler(BaseHTTPRequestHandler):
                 result = BRIDGE.move(body["distance_m"], body.get("speed_mps", 0.10))
             elif self.path == "/turn":
                 result = BRIDGE.turn(body["degrees"], body.get("speed_rps", 0.35))
+            elif self.path == "/drive":
+                result = BRIDGE.drive(body["linear_mps"], body["angular_rps"])
             elif self.path == "/map/save":
                 result = BRIDGE.save_map()
             elif self.path == "/inspect/local":
