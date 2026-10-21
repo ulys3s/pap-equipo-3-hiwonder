@@ -72,9 +72,20 @@ function startAutoConnect() {
 }
 
 async function robotFetchJson(path, options = {}) {
-  if (robotLink.mode === "browser-demo") return robotLink.demo.handle(path, options);
-  const response = await fetch(robotLink.base + path, { cache: "no-store", ...options });
-  const data = await response.json().catch(() => ({}));
+  const { timeoutMs = 20000, ...fetchOptions } = options;
+  if (robotLink.mode === "browser-demo") return robotLink.demo.handle(path, fetchOptions);
+  // Sin límite, una petición colgada dejaba la página "ocupada" y los toques se perdían.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response, data;
+  try {
+    response = await fetch(robotLink.base + path, { cache: "no-store", ...fetchOptions, signal: controller.signal });
+    data = await response.json().catch(() => ({}));
+  } catch (e) {
+    throw new Error(e.name === "AbortError" ? "El robot tardó demasiado en responder." : "No pude hablar con el robot.");
+  } finally {
+    clearTimeout(timer);
+  }
   if (!response.ok || data.ok === false) {
     const error = new Error(data.error || "Error " + response.status);
     error.data = data;

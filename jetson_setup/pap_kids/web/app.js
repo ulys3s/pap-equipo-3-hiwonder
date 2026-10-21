@@ -430,6 +430,7 @@ async function askAI(question) {
   try {
     const result = await api("/api/ask", {
       method: "POST",
+      timeoutMs: 160000,   // el modelo de Ollama puede tardar (servidor: 150 s)
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question, history: askHistory.slice(-4) }),
     });

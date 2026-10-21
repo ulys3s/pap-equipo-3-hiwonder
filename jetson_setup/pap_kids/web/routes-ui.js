@@ -18,6 +18,7 @@ const rui = {
   tool: "draw",
   drawing: null,
   placing: null,
+  pendingPlace: null,   // ubicación tocada que aún no llega al robot (p. ej. falta el PIN)
   view: null,
   sim: null,
   lastFrame: 0,
@@ -227,9 +228,8 @@ function drawRoutes() {
   const trace = rui.sim ? rui.sim.real.map((p) => [p.x, p.y]) : (rui.live && rui.live.trace) || [];
   strokePath(trace, cssColor("--map-trail"), 5);
 
-  if (rui.placing) {
-    drawArrow(rui.placing.x, rui.placing.y, rui.placing.yaw, cssColor("--warn"));
-  }
+  const placeShown = rui.placing || rui.pendingPlace;
+  if (placeShown) drawArrow(placeShown.x, placeShown.y, placeShown.yaw, cssColor("--warn"));
   const pose = currentPose();
   if (pose) drawArrow(pose.x, pose.y, pose.yaw, rui.sim ? cssColor("--map-trail") : cssColor("--accent"));
 }
@@ -243,7 +243,9 @@ function canvasPoint(event) {
 
 routeCanvas.addEventListener("pointerdown", (event) => {
   if (!rui.view || routeRunning()) return;
-  routeCanvas.setPointerCapture(event.pointerId);
+  event.preventDefault();
+  // Algunos navegadores lanzan error aquí; sin el try el toque se perdía en silencio.
+  try { routeCanvas.setPointerCapture(event.pointerId); } catch (e) { /* seguimos sin captura */ }
   const p = canvasPoint(event);
   if (rui.tool === "place") {
     rui.placing = { x: p.x, y: p.y, yaw: 0, startX: p.x, startY: p.y };
@@ -332,19 +334,39 @@ function restoreDraft() {
 }
 
 // --- Órdenes con adulto ---------------------------------------------------------------
+function askForPin(text) {
+  routeFeedback(text, "warn");
+  toast(text);
+  const pin = $("route-pin");
+  pin.scrollIntoView({ block: "center", behavior: "smooth" });
+  pin.focus({ preventScroll: true });
+}
+
 async function adultAction(label, fn) {
-  if (rui.busy) return;
+  if (rui.busy) {
+    routeFeedback("⏳ Espera: el robot todavía está atendiendo la orden anterior.", "warn");
+    return false;
+  }
   if (!adultTokenValid()) {
-    routeFeedback("🔒 " + label + " necesita el PIN de un adulto (abajo).", "warn");
-    $("route-pin").focus();
-    return;
+    askForPin("🔒 " + label + " necesita el PIN de un adulto (abajo).");
+    return false;
   }
   rui.busy = true;
   renderRoutes();
   try {
     await fn();
+    return true;
   } catch (e) {
-    routeFeedback("❌ " + e.message, "bad");
+    if (e.status === 403) {
+      // El servidor ya no reconoce el desbloqueo (expiró o se reinició el servicio).
+      mui.adultToken = null;
+      mui.adultExpires = 0;
+      askForPin("🔒 El desbloqueo de adulto expiró. Escribe el PIN otra vez.");
+    } else {
+      routeFeedback("❌ " + e.message, "bad");
+      toast("❌ " + e.message);
+    }
+    return false;
   } finally {
     rui.busy = false;
     renderRoutes();
@@ -353,7 +375,8 @@ async function adultAction(label, fn) {
 
 $("nav-load").addEventListener("click", () => adultAction("Cargar el mapa", async () => {
   routeFeedback("Cargando el mapa en el robot… (puede tardar unos segundos)");
-  rui.nav = await postJson("/api/nav/mode", { token: mui.adultToken, mode: "localization", map: rui.selected });
+  rui.nav = await api("/api/nav/mode", { method: "POST", timeoutMs: 70000, headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: mui.adultToken, mode: "localization", map: rui.selected }) });
   routeFeedback("✅ Mapa cargado. Ahora usa “Ubicar robot”.", "good");
   setTool("place");
 }));
@@ -364,16 +387,40 @@ $("nav-slam").addEventListener("click", () => adultAction("Volver a mapear", asy
 }));
 
 function placeRobot(place) {
-  const problem = pointProblem(rui.mapData.grid, place.x, place.y, 0.1);
-  if (problem) { routeFeedback("❌ " + problem, "bad"); drawRoutes(); return; }
-  adultAction("Ubicar al robot", async () => {
-    if (!rui.nav || rui.nav.mode !== "localization" || rui.nav.map !== rui.selected) {
+  // Sin margen extra: el robot puede estar estacionado junto a una pared.
+  const problem = rui.mapData ? pointProblem(rui.mapData.grid, place.x, place.y, 0) : "Todavía no hay mapa.";
+  if (problem) { routeFeedback("❌ " + problem, "bad"); toast("❌ " + problem); drawRoutes(); return; }
+  rui.pendingPlace = place;   // la flecha se queda en el mapa hasta que el robot la reciba
+  sendPendingPlace();
+}
+
+async function sendPendingPlace() {
+  const place = rui.pendingPlace;
+  if (!place) return;
+  if (!adultTokenValid()) {
+    drawRoutes();
+    askForPin("🔒 Escribe el PIN de adulto y pulsa Desbloquear: en cuanto lo hagas ubico al robot ahí.");
+    return;
+  }
+  const sent = await adultAction("Ubicar al robot", async () => {
+    // Estado fresco: el guardado puede venir de antes de cargar el mapa.
+    rui.nav = await api("/api/nav/status");
+    if (rui.nav.mode !== "localization" || !rui.nav.map) {
+      rui.pendingPlace = null;
       throw new Error("Primero pulsa “Usar en el robot” para cargar este mapa.");
     }
+    if (rui.nav.map !== rui.selected) {
+      rui.pendingPlace = null;
+      throw new Error("El robot tiene cargado “" + rui.nav.map + "”. Elige ese mapa o pulsa “Usar en el robot”.");
+    }
     await postJson("/api/nav/initial_pose", { token: mui.adultToken, x_m: place.x, y_m: place.y, yaw_rad: place.yaw });
+    rui.pendingPlace = null;
     routeFeedback("📍 Le dije al robot dónde está. AMCL ajusta la posición con el LiDAR.", "good");
+    toast("📍 Ubicación enviada al robot");
     setTimeout(pollNav, 800);
   });
+  if (!sent && rui.pendingPlace && adultTokenValid()) rui.pendingPlace = null;   // falló por otra causa: ya se avisó
+  drawRoutes();
 }
 
 $("route-default-save").addEventListener("click", () => adultAction("Guardar la ruta", async () => {
@@ -422,7 +469,9 @@ $("route-unlock").addEventListener("click", async () => {
     $("route-unlock").disabled = false;
     renderRoutes();
   }
+  if (rui.pendingPlace && adultTokenValid()) sendPendingPlace();
 });
+$("route-pin").addEventListener("keydown", (e) => { if (e.key === "Enter") $("route-unlock").click(); });
 $("route-confirm").addEventListener("change", renderRoutes);
 
 // --- Simulación -----------------------------------------------------------------------
@@ -590,6 +639,19 @@ onEmergencyStop = function () {
   if (rui.sim && rui.sim.phase === "move") interruptSimulation(rui.sim, "Se pulsó ALTO.");
   setTimeout(pollRoute, 300);
 };
+
+let lastLinkMode = robotLink.mode;
+robotLink.listeners.push((link) => {
+  if (link.mode === lastLinkMode) return;
+  lastLinkMode = link.mode;
+  // Al pasar del robot simulado al real (o al revés) la lista de mapas y su estado cambian.
+  rui.selected = null;
+  rui.mapData = null;
+  rui.nav = null;
+  rui.pendingPlace = null;
+  $("route-map-empty").hidden = false;
+  if ($("tab-routes").classList.contains("active")) { loadMapsList(); pollNav(); }
+});
 
 document.querySelector('[data-tab="routes"]').addEventListener("click", () => {
   loadMapsList();
