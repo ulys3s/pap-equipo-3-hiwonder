@@ -137,19 +137,45 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
   .gallery, .app-gallery { grid-template-columns: 1fr; }
   .app-gallery .phone { max-width: 260px; }
 }
+.build-layout { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 32px; align-items: start; }
+.diagram { background: var(--card); border: 2px solid var(--line); border-radius: 20px; padding: 16px; overflow-x: auto; }
+.diagram svg { display: block; width: 100%; height: auto; min-width: 320px; }
+.diagram .part { fill: var(--bg); stroke: var(--ink); stroke-width: 2; }
+.diagram .hot { fill: var(--accent); stroke: var(--ink); stroke-width: 2; }
+.diagram .warm { fill: var(--trail); stroke: var(--ink); stroke-width: 2; }
+.diagram .wheel { fill: var(--ink); }
+.diagram .lead-line { stroke: var(--muted); stroke-width: 1.5; fill: none; stroke-dasharray: 3 3; }
+.diagram text { fill: var(--ink); font-family: var(--mono); font-size: 12px; }
+.diagram text.sub { fill: var(--muted); font-size: 11px; }
+.specs { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+.spec { background: var(--card); border: 2px solid var(--line); border-radius: 16px; padding: 16px; display: grid; gap: 6px; align-content: start; }
+.spec .eyebrow { color: var(--trail); }
+.spec h3 { font-size: 1.1rem; }
+.spec ul { margin: 0; padding-left: 1.1em; display: grid; gap: 3px; color: var(--muted); font-size: 0.95rem; }
+.spec ul b { color: var(--ink); font-family: var(--mono); font-weight: 500; font-variant-numeric: tabular-nums; }
+.layers { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; counter-reset: layer; }
+.layers li { display: grid; grid-template-columns: 2.2em minmax(0, 1fr); gap: 12px; align-items: start; counter-increment: layer; }
+.layers li::before { content: counter(layer); font-family: var(--display); font-weight: 800; font-size: 1.2rem; width: 2.2em; height: 2.2em; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); }
+.layers li p { color: var(--muted); }
+.layers li strong { color: var(--ink); display: block; }
+.lab { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 860px) {
+  .build-layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) { .lab { grid-template-columns: 1fr; } }
 </style>
 
 <main>
   <div class="wrap">
     <header class="hero">
       <div class="hero-text">
-        <div class="brand"><img src="app-icon.png" alt=""><p class="eyebrow">PAP · Equipo 3 · HiWonder JetAuto</p></div>
+        <div class="brand"><img src="app-icon.png" alt=""><p class="eyebrow">PAP 2026 · Equipo 3 · Ulises, Tadeo, Ricardo, Diego y Carlos</p></div>
         <h1>Robot Explorador</h1>
         <p class="lead">Nos inspira Digit 5, el robot humanoide de Agility Robotics que mueve contenedores en almacenes. Nuestro primer avance es la base que cualquier robot trabajador necesita: un JetAuto que dibuja mapas, sabe dónde está, reconoce objetos y cumple misiones.</p>
         <p>Robot Explorador es la app con la que niñas y niños ven en vivo lo que descubre y aprenden cómo piensa.</p>
         <div class="actions">
           <a class="button" href="app.html">Probar la demo</a>
-          <a class="button ghost" href="#instalar">Instalar en tablet</a>
+          <a class="button ghost" href="#robot">Conocer el robot</a>
         </div>
       </div>
       <figure class="shot">
@@ -171,6 +197,108 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
       </div>
     </div>
   </section>
+
+
+  <div class="wrap section" id="robot">
+    <div class="section-head">
+      <p class="eyebrow">El hardware</p>
+      <h2>Así armamos nuestro JetAuto</h2>
+      <p class="note">Partimos del kit JetAuto de HiWonder. Lo armamos pieza por pieza, lo conectamos y lo calibramos en el laboratorio, y encima le programamos todo lo que hace: el puente seguro, el SLAM por fronteras, la visión, la voz y esta app.</p>
+    </div>
+    <div class="build-layout">
+      <figure class="diagram" aria-label="Diagrama de capas del JetAuto, de lado">
+        <svg viewBox="0 0 500 330" role="img" aria-labelledby="diag-title">
+          <title id="diag-title">El JetAuto por capas: base con ruedas mecanum, batería, LiDAR, Jetson con pantalla y cámara de profundidad arriba</title>
+          <rect class="warm" x="150" y="28" width="120" height="30" rx="8"/>
+          <circle cx="178" cy="43" r="6" fill="var(--ink)"/><circle cx="242" cy="43" r="6" fill="var(--ink)"/>
+          <rect class="part" x="205" y="58" width="10" height="30"/>
+          <rect class="hot" x="120" y="88" width="180" height="56" rx="10"/>
+          <rect class="part" x="150" y="152" width="120" height="26" rx="13"/>
+          <rect class="part" x="96" y="186" width="228" height="34" rx="8"/>
+          <rect class="part" x="80" y="220" width="260" height="36" rx="10"/>
+          <circle class="wheel" cx="120" cy="272" r="26"/><circle class="wheel" cx="300" cy="272" r="26"/>
+          <circle cx="120" cy="272" r="9" fill="var(--bg)"/><circle cx="300" cy="272" r="9" fill="var(--bg)"/>
+          <path class="lead-line" d="M270 43 H318"/><text x="322" y="40">Cámara RGB-D</text><text class="sub" x="322" y="54">Orbbec Astra Pro Plus</text>
+          <path class="lead-line" d="M300 116 H318"/><text x="322" y="112">Cerebro</text><text class="sub" x="322" y="126">Jetson Orin Nano 8 GB</text>
+          <path class="lead-line" d="M150 165 H20"/><text x="20" y="158">LiDAR 360°</text><text class="sub" x="20" y="180">Slamtec A1</text>
+          <path class="lead-line" d="M324 203 H340"/><text x="344" y="200">Batería</text><text class="sub" x="344" y="214">11.1 V · 6000 mAh</text>
+          <path class="lead-line" d="M340 242 H350"/><text x="354" y="246">Base y controlador</text>
+          <path class="lead-line" d="M146 272 H170 V300"/><text x="176" y="304">4 ruedas mecanum · 97 mm</text>
+          <text class="sub" x="20" y="322">Largo 30 cm · alto 16 cm · 3.2 kg · despeje 35 mm</text>
+        </svg>
+      </figure>
+      <ol class="layers" aria-label="Qué programamos encima del kit">
+        <li><div><strong>Movimiento con odometría corregida</strong><p>Arreglamos cómo el robot mide sus giros. Al pedirle 15° gira 13.1°, y al avanzar y regresar 10 cm queda a solo 4 mm de donde empezó.</p></div></li>
+        <li><div><strong>Puente seguro</strong><p>Ningún motor se mueve al arrancar. Si el LiDAR o la odometría tardan más de 2 s en responder, el robot se detiene.</p></div></li>
+        <li><div><strong>SLAM por fronteras</strong><p>El robot busca solo los bordes de lo que no conoce y va hacia ellos, mientras guarda mapa, trayectoria y nube 3D.</p></div></li>
+        <li><div><strong>Visión con YOLO</strong><p>YOLOv5s corre en la GPU con TensorRT. Con la profundidad, cada objeto queda ubicado en el mapa.</p></div></li>
+        <li><div><strong>Voz, Telegram e IA local</strong><p>Entiende español con Vosk, responde con eSpeak-NG y platica con un modelo de lenguaje (qwen3 de 1.7 mil millones de parámetros) sin Internet. “Alto” lo detiene sin pasar por la IA.</p></div></li>
+        <li><div><strong>Esta app</strong><p>Mapa en vivo, misiones, rutas y retos para niñas y niños.</p></div></li>
+      </ol>
+    </div>
+
+    <div class="specs">
+      <div class="spec">
+        <p class="eyebrow">Cerebro</p>
+        <h3>NVIDIA Jetson Orin Nano 8 GB</h3>
+        <ul>
+          <li>Hasta <b>40 TOPS</b> de IA</li>
+          <li>GPU de <b>1024</b> núcleos CUDA y <b>32</b> Tensor</li>
+          <li>CPU Arm de <b>6</b> núcleos</li>
+          <li>Trabaja en el modo de <b>15 W</b></li>
+          <li>Ubuntu 22.04, JetPack 6 y ROS 2 Humble</li>
+        </ul>
+      </div>
+      <div class="spec">
+        <p class="eyebrow">Ojos</p>
+        <h3>Orbbec Astra Pro Plus</h3>
+        <ul>
+          <li>Imagen a color y de <b>profundidad</b> a la vez</li>
+          <li>Mide a qué distancia está cada objeto</li>
+          <li>Con YOLO: personas, sillas, botellas, mochilas</li>
+          <li><b>249</b> muestras RGB-D en un solo recorrido</li>
+        </ul>
+      </div>
+      <div class="spec">
+        <p class="eyebrow">Radar de luz</p>
+        <h3>LiDAR Slamtec A1</h3>
+        <ul>
+          <li>Láser que gira <b>360°</b></li>
+          <li>Medimos <b>12.8</b> vueltas por segundo</li>
+          <li>Ve paredes y muebles para el mapa SLAM</li>
+          <li>Frena si algo queda a menos de <b>30 cm</b></li>
+        </ul>
+      </div>
+      <div class="spec">
+        <p class="eyebrow">Cuerpo</p>
+        <h3>Base mecanum</h3>
+        <ul>
+          <li><b>4</b> ruedas mecanum de <b>97 mm</b></li>
+          <li>Se desliza de lado sin dar vuelta</li>
+          <li>Batería de <b>11.1 V</b> y <b>6000 mAh</b></li>
+          <li><b>3.2 kg</b>, centro de gravedad a <b>45 mm</b></li>
+        </ul>
+      </div>
+    </div>
+    <p class="source">Datos de la Jetson: especificaciones de NVIDIA para el módulo Orin Nano 8 GB. Medidas, frecuencias y pruebas: mediciones del equipo en el laboratorio (septiembre y octubre de 2026). Kit base: JetAuto de HiWonder.</p>
+  </div>
+
+  <div class="wrap section">
+    <div class="section-head">
+      <p class="eyebrow">Fotos reales</p>
+      <h2>En el laboratorio</h2>
+    </div>
+    <div class="lab">
+      <figure class="shot">
+        <img src="img/lab-camara-orbbec.jpg" width="1200" height="330" loading="lazy" alt="La cámara Orbbec montada sobre la pantalla del robot, que muestra una terminal en modo de 15 W">
+        <figcaption><span class="tag">Real</span>La cámara Orbbec sobre la pantalla del robot. Arriba a la derecha se ve el modo de 15 W.</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/lab-red-jetson.jpg" width="1000" height="560" loading="lazy" alt="Terminal en la pantalla de la Jetson configurando la red con la Mac y respondiendo al ping en 1.3 ms">
+        <figcaption><span class="tag">Real</span>Primer día: conectamos la Jetson con la Mac por cable. Responde en 1.3 ms.</figcaption>
+      </figure>
+    </div>
+  </div>
 
   <div class="wrap section">
     <div class="section-head">
