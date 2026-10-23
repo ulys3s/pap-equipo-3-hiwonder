@@ -164,6 +164,18 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
   .build-layout { grid-template-columns: 1fr; }
 }
 @media (max-width: 520px) { .lab { grid-template-columns: 1fr; } }
+.origin { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.origin-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.chip { background: var(--card); border: 2px solid var(--line); border-radius: 16px; padding: 14px 16px; display: grid; gap: 2px; }
+.chip strong { font-family: var(--display); font-size: 1.9rem; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
+.chip span { color: var(--muted); font-size: 0.92rem; }
+.adds { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.adds li { padding-left: 14px; border-left: 3px solid var(--trail); }
+.adds li strong { display: block; }
+.adds li span { color: var(--muted); }
+@media (max-width: 860px) { .origin { grid-template-columns: 1fr; } }
+@media (max-width: 520px) { .origin-grid { grid-template-columns: 1fr; } }
 </style>
 
 <main>
@@ -173,7 +185,7 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
         <div class="brand"><img src="app-icon.png" alt=""><p class="eyebrow">Robot Explorador · PAP 2026 · Equipo 3</p></div>
         <h1>Mira el salón con los ojos de un robot</h1>
         <p class="lead">Abre la app y ve en vivo cómo el JetAuto dibuja el mapa, reconoce objetos y decide por dónde ir. ¿No tienes el robot? La demo funciona igual.</p>
-        <p>Es nuestro primer paso hacia un robot trabajador como Digit 5.</p>
+        <p>Es la siguiente etapa de RoboMeshA, la plataforma educativa del ITESO, rumbo a un robot trabajador como Digit 5.</p>
         <div class="actions">
           <a class="button" href="app.html">Probar la demo</a>
           <a class="button ghost" href="#robot">Ver el robot por dentro</a>
@@ -200,11 +212,54 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
   </section>
 
 
+  <div class="wrap section" id="robomesha">
+    <div class="section-head">
+      <p class="eyebrow">De dónde venimos</p>
+      <h2>Esto empezó con RoboMeshA</h2>
+      <p class="note">RoboMeshA es la plataforma de robótica portátil del PAP del ITESO. Lleva robótica e IA a prepas sin laboratorio: te conectas desde el navegador y no instalas nada.</p>
+    </div>
+    <div class="chips">
+      <div class="chip"><strong>15</strong><span>estudiantes de ingeniería</span></div>
+      <div class="chip"><strong>2</strong><span>robots construidos</span></div>
+      <div class="chip"><strong>2</strong><span>prepas la probaron: CETI Colomos y Prepa ITESO</span></div>
+      <div class="chip"><strong>4</strong><span>robots que podrán acoplarse (en desarrollo)</span></div>
+    </div>
+    <div class="origin">
+      <div class="origin-grid">
+        <figure class="shot" style="grid-column: 1 / -1;">
+          <img src="img/robomesha-chasis.jpg" width="1296" height="1026" loading="lazy" alt="Render en SOLIDWORKS del chasis interno de RoboMesha V2 con cuatro ruedas mecanum">
+          <figcaption>Chasis interno de RoboMesha V2, modelado en SOLIDWORKS. Lámina de acero inoxidable 304 doblada.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="img/robomesha-rueda.jpg" width="826" height="916" loading="lazy" alt="Rueda mecanum V2: dos placas de acero y rodillos a 45 grados">
+          <figcaption>Rueda mecanum V2: rodillos de PLA impresos en 3D, a 45°.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="img/robomesha-plano.jpg" width="1278" height="936" loading="lazy" alt="Plano mecánico del chasis principal con cotas">
+          <figcaption>Plano del chasis, listo para fabricarse.</figcaption>
+        </figure>
+      </div>
+      <div class="section" style="gap: 18px;">
+        <figure class="shot">
+          <img src="img/mecanum-movimientos.png" width="1296" height="684" loading="lazy" alt="Seis diagramas: cómo girar cada rueda mecanum para ir adelante, de lado, en diagonal, en curva y girar en su lugar">
+          <figcaption>Según cómo gira cada rueda, el robot va adelante, de lado, en diagonal o gira en su lugar. Nuestro JetAuto usa el mismo sistema.</figcaption>
+        </figure>
+        <h3>Lo que suma el JetAuto</h3>
+        <ul class="adds">
+          <li><strong>Sabe dónde está</strong><span>LiDAR y SLAM: el robot dibuja el salón y se ubica en él.</span></li>
+          <li><strong>Ve y reconoce</strong><span>Cámara de profundidad y YOLO en la GPU de una Jetson.</span></li>
+          <li><strong>La misma idea de RoboMeshA</strong><span>Se usa desde el navegador de una tablet, sin instalar nada.</span></li>
+        </ul>
+      </div>
+    </div>
+    <p class="source">RoboMeshA: Ashley Moran, “Mexican EPICS in IEEE Team Builds Portable Educational Platform”, <a href="https://spectrum.ieee.org/epics-in-ieee-portable-educational">IEEE Spectrum</a>, 24 de septiembre de 2026. Figuras del chasis y las ruedas: Álvaro Villaseñor Padilla, reporte PAP <a href="https://hdl.handle.net/11117/11558">“RoboMesha”</a>, ITESO, 2025. Kit base: <a href="https://www.hiwonder.com/products/jetauto">JetAuto de HiWonder</a>.</p>
+  </div>
+
   <div class="wrap section" id="robot">
     <div class="section-head">
       <p class="eyebrow">Por dentro</p>
       <h2>Lo armamos. Lo programamos.</h2>
-      <p class="note">Empezamos con el kit JetAuto de HiWonder. Lo armamos, lo calibramos en el laboratorio y le escribimos el software que lo hace pensar.</p>
+      <p class="note">Empezamos con el <a href="https://www.hiwonder.com/products/jetauto">kit JetAuto de HiWonder</a>. Lo armamos, lo calibramos en el laboratorio y le escribimos el software que lo hace pensar.</p>
     </div>
     <div class="build-layout">
       <figure class="diagram" aria-label="Diagrama de capas del JetAuto, de lado">
@@ -439,7 +494,7 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
     </div>
     <footer>
       <span>Robot Explorador · PAP 2026, Equipo 3: Ulises, Tadeo, Ricardo, Diego y Carlos</span>
-      <span>HiWonder JetAuto con ROS 2, SLAM, LiDAR y YOLO. Inspirado en Digit 5 de Agility Robotics.</span>
+      <span>HiWonder JetAuto con ROS 2, SLAM, LiDAR y YOLO. Parte de RoboMeshA (ITESO) e inspirado en Digit 5 de Agility Robotics.</span>
     </footer>
   </div>
 </main>
