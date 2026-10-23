@@ -6,33 +6,34 @@
 <style>
 /* Layout: héroe con la vista real de la cámara; banda de cifras del SLAM; comparación con Digit 5; galería de mapas reales; capturas de la app. */
 :root {
-  --bg: #fff8ec;
+  --bg: #f4f8fd;
   --card: #ffffff;
-  --ink: #2b2140;
-  --muted: #6d6380;
-  --line: #e8ddc8;
-  --accent: #5b4bdb;
+  --ink: #0b1f3f;
+  --muted: #56688a;
+  --line: #d6e2f1;
+  --accent: #0b4ea2;
   --accent-ink: #ffffff;
-  --trail: #c97700;
-  --band: #2b2140;
-  --band-ink: #fff8ec;
-  --band-muted: #c9c0dd;
+  --trail: #e0701a;
+  --band: #0b2d63;
+  --band-ink: #ffffff;
+  --band-muted: #b8cdea;
+  --sky: #36a8f0;
   --display: "Baloo 2", "Trebuchet MS", system-ui, sans-serif;
   --body: "Nunito", "Trebuchet MS", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #17142a; --card: #221e3a; --ink: #f3efff; --muted: #b3aacb; --line: #3a3358;
-    --accent: #8b7dff; --accent-ink: #17142a; --trail: #f5a524;
-    --band: #0f0d1d; --band-ink: #f3efff; --band-muted: #a99fc4;
+    --bg: #07152b; --card: #0f2342; --ink: #eef5ff; --muted: #9fb4d2; --line: #1d3a64;
+    --accent: #5aa9ff; --accent-ink: #07152b; --trail: #ff9a45;
+    --band: #041026; --band-ink: #eef5ff; --band-muted: #9fb4d2;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #17142a; --card: #221e3a; --ink: #f3efff; --muted: #b3aacb; --line: #3a3358;
-  --accent: #8b7dff; --accent-ink: #17142a; --trail: #f5a524;
-  --band: #0f0d1d; --band-ink: #f3efff; --band-muted: #a99fc4;
+  --bg: #07152b; --card: #0f2342; --ink: #eef5ff; --muted: #9fb4d2; --line: #1d3a64;
+  --accent: #5aa9ff; --accent-ink: #07152b; --trail: #ff9a45;
+  --band: #041026; --band-ink: #eef5ff; --band-muted: #9fb4d2;
   color-scheme: dark;
 }
 
@@ -67,7 +68,11 @@ a:focus-visible { outline: 3px solid var(--trail); outline-offset: 3px; }
 .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 40px; align-items: center; }
 .hero-text { display: grid; gap: 18px; min-width: 0; }
 .brand { display: flex; align-items: center; gap: 12px; }
-.brand img { width: 52px; height: 52px; border-radius: 14px; }
+.brand img { width: 58px; height: 58px; }
+.brand-text { display: grid; gap: 0; }
+.wordmark { font-family: var(--display); font-weight: 800; font-size: 1.6rem; line-height: 1; color: var(--ink); }
+.wordmark span { color: var(--accent); }
+.wordmark b { color: var(--trail); font-weight: 800; }
 .lead { font-size: 1.18rem; max-width: 32em; }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .button { display: inline-block; background: var(--accent); color: var(--accent-ink); font-weight: 800; text-decoration: none; padding: 14px 26px; border-radius: 999px; }
@@ -75,10 +80,10 @@ a:focus-visible { outline: 3px solid var(--trail); outline-offset: 3px; }
 .shot { margin: 0; display: grid; gap: 10px; min-width: 0; align-content: start; }
 .shot img { border-radius: 18px; width: 100%; border: 2px solid var(--line); }
 .shot figcaption { color: var(--muted); font-size: 0.92rem; }
-.hero .shot img { box-shadow: 0 18px 40px rgba(43, 33, 64, 0.18); }
+.hero .shot img { box-shadow: 0 18px 40px rgba(11, 45, 99, 0.18); }
 .tag { display: inline-block; font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; background: var(--trail); color: #fff; padding: 2px 8px; border-radius: 6px; margin-right: 6px; vertical-align: 1px; }
 
-.band { background: var(--band); color: var(--band-ink); }
+.band { background: var(--band); color: var(--band-ink); border-top: 4px solid var(--sky); }
 .band .wrap { padding-block: 32px; display: grid; gap: 20px; }
 .band .eyebrow { color: var(--band-muted); }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 24px; }
@@ -166,6 +171,7 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
 @media (max-width: 520px) { .lab { grid-template-columns: 1fr; } }
 .origin { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 24px; align-items: start; }
 .origin-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.section-logo { width: 280px; max-width: 100%; height: auto; margin-bottom: 6px; background: #ffffff; padding: 10px 14px; border-radius: 14px; border: 2px solid var(--line); }
 .chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
 .chip { background: var(--card); border: 2px solid var(--line); border-radius: 16px; padding: 14px 16px; display: grid; gap: 2px; }
 .chip strong { font-family: var(--display); font-size: 1.9rem; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
@@ -182,7 +188,7 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
   <div class="wrap">
     <header class="hero">
       <div class="hero-text">
-        <div class="brand"><img src="app-icon.png" alt=""><p class="eyebrow">Robot Explorador · PAP 2026 · Equipo 3</p></div>
+        <div class="brand"><img src="brand/robomesha-mark.svg" alt=""><div class="brand-text"><span class="wordmark">Robo<span>Mesh</span><b>A</b></span><p class="eyebrow">Robot Explorador · PAP 2026 · Equipo 3</p></div></div>
         <h1>Mira el salón con los ojos de un robot</h1>
         <p class="lead">Abre la app y ve en vivo cómo el JetAuto dibuja el mapa, reconoce objetos y decide por dónde ir. ¿No tienes el robot? La demo funciona igual.</p>
         <p>Es la siguiente etapa de RoboMeshA, la plataforma educativa del ITESO, rumbo a un robot trabajador como Digit 5.</p>
@@ -214,6 +220,7 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
 
   <div class="wrap section" id="robomesha">
     <div class="section-head">
+      <img class="section-logo" src="brand/robomesha-logo.svg" width="520" height="120" alt="Logo de RoboMeshA">
       <p class="eyebrow">De dónde venimos</p>
       <h2>Esto empezó con RoboMeshA</h2>
       <p class="note">RoboMeshA es la plataforma de robótica portátil del PAP del ITESO. Lleva robótica e IA a prepas sin laboratorio: te conectas desde el navegador y no instalas nada.</p>
