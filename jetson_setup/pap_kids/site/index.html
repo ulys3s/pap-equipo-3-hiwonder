@@ -90,7 +90,7 @@ a:focus-visible { outline: 3px solid var(--trail); outline-offset: 3px; }
 .section { display: grid; gap: 24px; }
 .section-head { display: grid; gap: 8px; }
 
-.compare-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 24px; align-items: start; }
+.compare-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: start; }
 .photo-slot { border: 2px dashed var(--line); border-radius: 18px; aspect-ratio: 3 / 4; max-width: 100%; display: grid; place-items: center; text-align: center; padding: 20px; color: var(--muted); background: var(--card); }
 .photo-slot strong { display: block; color: var(--ink); font-family: var(--display); font-size: 1.1rem; }
 .compare { display: grid; border: 2px solid var(--line); border-radius: 20px; overflow: hidden; background: var(--card); }
@@ -119,6 +119,7 @@ a:focus-visible { outline: 3px solid var(--trail); outline-offset: 3px; }
 .device { background: var(--card); border: 2px solid var(--line); border-radius: 20px; padding: 20px; display: grid; gap: 12px; align-content: start; }
 .device ol { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; }
 
+.closing { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center; justify-content: space-between; background: var(--card); border: 2px solid var(--line); border-radius: 24px; padding: 24px 28px; margin-bottom: 24px; }
 footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(--muted); font-size: 0.9rem; display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
 
 @media (max-width: 860px) {
@@ -169,31 +170,31 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
   <div class="wrap">
     <header class="hero">
       <div class="hero-text">
-        <div class="brand"><img src="app-icon.png" alt=""><p class="eyebrow">PAP 2026 · Equipo 3 · Ulises, Tadeo, Ricardo, Diego y Carlos</p></div>
-        <h1>Robot Explorador</h1>
-        <p class="lead">Nos inspira Digit 5, el robot humanoide de Agility Robotics que mueve contenedores en almacenes. Nuestro primer avance es la base que cualquier robot trabajador necesita: un JetAuto que dibuja mapas, sabe dónde está, reconoce objetos y cumple misiones.</p>
-        <p>Robot Explorador es la app con la que niñas y niños ven en vivo lo que descubre y aprenden cómo piensa.</p>
+        <div class="brand"><img src="app-icon.png" alt=""><p class="eyebrow">Robot Explorador · PAP 2026 · Equipo 3</p></div>
+        <h1>Mira el salón con los ojos de un robot</h1>
+        <p class="lead">Abre la app y ve en vivo cómo el JetAuto dibuja el mapa, reconoce objetos y decide por dónde ir. ¿No tienes el robot? La demo funciona igual.</p>
+        <p>Es nuestro primer paso hacia un robot trabajador como Digit 5.</p>
         <div class="actions">
           <a class="button" href="app.html">Probar la demo</a>
-          <a class="button ghost" href="#robot">Conocer el robot</a>
+          <a class="button ghost" href="#robot">Ver el robot por dentro</a>
         </div>
       </div>
       <figure class="shot">
         <img src="img/camara-yolo.jpg" width="640" height="480" alt="Vista de la cámara del robot en el salón: YOLO marca una silla a 1.4 m y otra a 0.7 m">
-        <figcaption><span class="tag">Real</span>Así ve el salón nuestro JetAuto. YOLO encuentra dos sillas y la cámara de profundidad mide que están a 1.4 m y 0.7 m.</figcaption>
+        <figcaption><span class="tag">Real</span>Esto vio el robot en el laboratorio: dos sillas, a 1.4 m y a 0.7 m.</figcaption>
       </figure>
     </header>
   </div>
 
   <section class="band" aria-labelledby="cifras">
     <div class="wrap">
-      <p class="eyebrow" id="cifras">Un recorrido real por el salón (SLAM 2)</p>
+      <p class="eyebrow" id="cifras">Una sola vuelta por el laboratorio</p>
       <div class="stats">
-        <div class="stat"><strong>138.8<small>m²</small></strong><span>de salón conocido en el mapa</span></div>
-        <div class="stat"><strong>17.6<small>m</small></strong><span>recorridos por el robot</span></div>
-        <div class="stat"><strong>222</strong><span>objetos reconocidos con YOLO</span></div>
-        <div class="stat"><strong>195 095</strong><span>puntos en la nube 3D</span></div>
-        <div class="stat"><strong>5<small>cm</small></strong><span>por cada celda del mapa</span></div>
+        <div class="stat"><strong>138.8<small>m²</small></strong><span>de laboratorio en el mapa</span></div>
+        <div class="stat"><strong>17.6<small>m</small></strong><span>de camino recorrido</span></div>
+        <div class="stat"><strong>222</strong><span>objetos reconocidos</span></div>
+        <div class="stat"><strong>195 095</strong><span>puntos medidos en 3D</span></div>
+        <div class="stat"><strong>5<small>cm</small></strong><span>de detalle por cuadro del mapa</span></div>
       </div>
     </div>
   </section>
@@ -201,9 +202,9 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
 
   <div class="wrap section" id="robot">
     <div class="section-head">
-      <p class="eyebrow">El hardware</p>
-      <h2>Así armamos nuestro JetAuto</h2>
-      <p class="note">Partimos del kit JetAuto de HiWonder. Lo armamos pieza por pieza, lo conectamos y lo calibramos en el laboratorio, y encima le programamos todo lo que hace: el puente seguro, el SLAM por fronteras, la visión, la voz y esta app.</p>
+      <p class="eyebrow">Por dentro</p>
+      <h2>Lo armamos. Lo programamos.</h2>
+      <p class="note">Empezamos con el kit JetAuto de HiWonder. Lo armamos, lo calibramos en el laboratorio y le escribimos el software que lo hace pensar.</p>
     </div>
     <div class="build-layout">
       <figure class="diagram" aria-label="Diagrama de capas del JetAuto, de lado">
@@ -228,12 +229,12 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
         </svg>
       </figure>
       <ol class="layers" aria-label="Qué programamos encima del kit">
-        <li><div><strong>Movimiento con odometría corregida</strong><p>Arreglamos cómo el robot mide sus giros. Al pedirle 15° gira 13.1°, y al avanzar y regresar 10 cm queda a solo 4 mm de donde empezó.</p></div></li>
-        <li><div><strong>Puente seguro</strong><p>Ningún motor se mueve al arrancar. Si el LiDAR o la odometría tardan más de 2 s en responder, el robot se detiene.</p></div></li>
-        <li><div><strong>SLAM por fronteras</strong><p>El robot busca solo los bordes de lo que no conoce y va hacia ellos, mientras guarda mapa, trayectoria y nube 3D.</p></div></li>
-        <li><div><strong>Visión con YOLO</strong><p>YOLOv5s corre en la GPU con TensorRT. Con la profundidad, cada objeto queda ubicado en el mapa.</p></div></li>
-        <li><div><strong>Voz, Telegram e IA local</strong><p>Entiende español con Vosk, responde con eSpeak-NG y platica con un modelo de lenguaje (qwen3 de 1.7 mil millones de parámetros) sin Internet. “Alto” lo detiene sin pasar por la IA.</p></div></li>
-        <li><div><strong>Esta app</strong><p>Mapa en vivo, misiones, rutas y retos para niñas y niños.</p></div></li>
+        <li><div><strong>Gira lo que le pides</strong><p>Corregimos cómo mide sus giros: le pides 15° y gira 13.1°. Avanza y regresa 10 cm con 4 mm de error.</p></div></li>
+        <li><div><strong>No se mueve por su cuenta</strong><p>Al encender, ningún motor arranca. Si el LiDAR o las ruedas dejan de reportar 2 s, se frena.</p></div></li>
+        <li><div><strong>Explora sin que lo guíes</strong><p>Busca los bordes de lo que no conoce y va hacia ellos. Guarda el mapa, el camino y la nube 3D.</p></div></li>
+        <li><div><strong>Reconoce lo que ve</strong><p>YOLO corre en la GPU de la Jetson. Con la profundidad, cada objeto queda marcado en el mapa.</p></div></li>
+        <li><div><strong>Te escucha en español</strong><p>Le hablas y te responde, sin Internet. Si dices “alto”, se detiene en ese instante.</p></div></li>
+        <li><div><strong>Lo manejas desde una tablet</strong><p>Mapa en vivo, misiones, rutas y retos. Para eso hicimos esta app.</p></div></li>
       </ol>
     </div>
 
@@ -286,7 +287,7 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
   <div class="wrap section">
     <div class="section-head">
       <p class="eyebrow">Fotos reales</p>
-      <h2>En el laboratorio</h2>
+      <h2>Hecho en el laboratorio</h2>
     </div>
     <div class="lab">
       <figure class="shot">
@@ -295,16 +296,16 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
       </figure>
       <figure class="shot">
         <img src="img/lab-red-jetson.jpg" width="1000" height="560" loading="lazy" alt="Terminal en la pantalla de la Jetson configurando la red con la Mac y respondiendo al ping en 1.3 ms">
-        <figcaption><span class="tag">Real</span>Primer día: conectamos la Jetson con la Mac por cable. Responde en 1.3 ms.</figcaption>
+        <figcaption><span class="tag">Real</span>Primer día: la Jetson ya habla con la Mac por cable, en 1.3 ms.</figcaption>
       </figure>
     </div>
   </div>
 
   <div class="wrap section">
     <div class="section-head">
-      <p class="eyebrow">La meta y el avance</p>
-      <h2>De Digit 5 a nuestro JetAuto</h2>
-      <p class="note">Un robot que trabaja junto a personas necesita las mismas habilidades, tenga piernas o ruedas. Esto es lo que hace Digit 5 y lo que ya hace nuestro robot.</p>
+      <p class="eyebrow">Hacia dónde vamos</p>
+      <h2>Hoy un JetAuto. Mañana, algo como Digit 5.</h2>
+      <p class="note">Un robot que trabaja cerca de personas necesita lo mismo, tenga piernas o ruedas. Compara lo que hace Digit con lo que ya hace el nuestro.</p>
     </div>
     <div class="compare-layout">
       <div class="compare" role="table" aria-label="Comparación entre Digit 5 y el JetAuto del equipo">
@@ -335,18 +336,15 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
           <p class="ours" role="cell"><span class="label">Nuestro JetAuto</span>Por ahora la app muestra su batería en todo momento. Cargarse solo es parte de lo que falta.</p>
         </div>
       </div>
-      <div class="photo-slot" role="img" aria-label="Espacio reservado para la foto del JetAuto">
-        <p><strong>Foto del JetAuto</strong>Aquí va la foto del robot del equipo.</p>
-      </div>
     </div>
     <p class="source">Datos de Digit 5: Jonathan W. Hurst, “The Robot I Didn't Expect to Build”, <a href="https://spectrum.ieee.org/agility-robotics-digit-5-redesign">IEEE Spectrum</a>, 19 de octubre de 2026.</p>
   </div>
 
   <div class="wrap section">
     <div class="section-head">
-      <p class="eyebrow">Imágenes reales del robot</p>
-      <h2>Cómo descubre el salón</h2>
-      <p class="note">El LiDAR mide distancias a su alrededor mientras el robot avanza. SLAM las junta en un mapa y, al mismo tiempo, calcula dónde está el robot. La cámara agrega qué objetos hay y a qué altura.</p>
+      <p class="eyebrow">Así piensa</p>
+      <h2>Del láser al mapa</h2>
+      <p class="note">El LiDAR mide distancias mientras el robot avanza. SLAM las une en un mapa y, a la vez, calcula dónde está él. La cámara le agrega qué objetos hay.</p>
     </div>
     <div class="gallery">
       <figure class="shot">
@@ -359,7 +357,7 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
       </figure>
       <figure class="shot">
         <img src="img/app-telefono.jpg" width="375" height="812" loading="lazy" alt="La app en un teléfono, con el botón ALTO arriba y una misión simulada">
-        <figcaption>La app en un teléfono: ALTO siempre queda arriba.</figcaption>
+        <figcaption>En el teléfono, el botón ALTO nunca se esconde.</figcaption>
       </figure>
       <figure class="shot wide">
         <img src="img/matlab-3d.jpg" width="1400" height="950" loading="lazy" alt="Análisis en MATLAB: mapa de ocupación con trayectoria, cobertura de cámara y nube de puntos RGB-D en 3D coloreada por altura">
@@ -371,28 +369,29 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
   <div class="wrap section">
     <div class="section-head">
       <p class="eyebrow">La app</p>
-      <h2>Lo que pueden hacer niñas y niños</h2>
+      <h2>Tú pones la misión</h2>
+      <p class="note">Tocas el mapa, eliges qué hace el robot en cada punto y lo ves simularlo antes de que se mueva.</p>
     </div>
     <div class="gallery">
       <figure class="shot">
         <img src="img/app-mision.jpg" width="800" height="600" loading="lazy" alt="Pestaña Mi misión: tres puntos A, B y C en el mapa con una acción cada uno">
-        <figcaption>Mi misión: tres puntos, cada uno con su acción, simulados antes de mover al robot.</figcaption>
+        <figcaption>Mi misión: tres puntos, una acción en cada uno.</figcaption>
       </figure>
       <figure class="shot">
         <img src="img/app-rutas.jpg" width="800" height="600" loading="lazy" alt="Pestaña Rutas: una ruta de 6.8 m dibujada con el dedo sobre el mapa guardado">
-        <figcaption>Rutas: dibujar con el dedo un camino de 6.8 m sobre el mapa guardado.</figcaption>
+        <figcaption>Rutas: dibujas con el dedo y el robot sigue tu línea.</figcaption>
       </figure>
       <ul class="tabs" style="grid-template-columns: 1fr;">
         <li><strong>🗺️ Mapa y 👀 Ojos</strong><span>El mapa en vivo, la cámara y “¿Qué ves, robot?”.</span></li>
         <li><strong>⭐ Retos y 📚 Aprende</strong><span>Adivinar distancias y áreas; tarjetas de LiDAR, SLAM, IA y Digit 5.</span></li>
-        <li><strong>🕹️ Manejar y 📍 Rutas</strong><span>Con PIN de adulto; no avanza hacia paredes.</span></li>
-        <li><strong>🗂️ Mapas</strong><span>Mapear solo 2, 5 o 10 min y guardar el mapa.</span></li>
+        <li><strong>🕹️ Manejar y 📍 Rutas</strong><span>Con el PIN de un adulto. No te deja chocar con paredes.</span></li>
+        <li><strong>🗂️ Mapas</strong><span>Lo dejas explorar 2, 5 o 10 min y guarda el mapa solo.</span></li>
       </ul>
     </div>
   </div>
 
   <div class="wrap section">
-    <h2>Ideas para el siguiente avance</h2>
+    <div class="section-head"><p class="eyebrow">Siguiente avance</p><h2>Lo que sigue</h2></div>
     <ul class="next">
       <li>Que la misión se pause sola cuando YOLO vea a una persona cerca, como hace Digit.</li>
       <li>Llevar un objeto pequeño de un punto del mapa a otro, el primer paso hacia mover contenedores.</li>
@@ -402,8 +401,8 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
 
   <div class="wrap section" id="instalar">
     <div class="section-head">
-      <h2>Instalarla en iPad, iPhone o tablet</h2>
-      <p class="note">Con el robot encendido, la app vive en el propio robot. La tablet tiene que estar en la misma red que él: el Wi-Fi del robot, la red de la Mac o Tailscale.</p>
+      <h2>Llévala en tu tablet</h2>
+      <p class="note">Con el robot encendido, la app vive en él. Conecta tu tablet a su misma red: el Wi-Fi del robot, la de la Mac o Tailscale.</p>
     </div>
     <div class="install">
       <div class="device">
@@ -424,18 +423,22 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
         </ol>
       </div>
       <div class="device">
-        <h3>Sin robot</h3>
+        <h3>¿Sin robot a la mano?</h3>
         <ol>
-          <li>Toca “Probar la demo” arriba.</li>
-          <li>Todo funciona con un robot simulado: mapa, cámara, retos y misiones.</li>
+          <li>Toca “Probar la demo”.</li>
+          <li>El robot es simulado, pero el mapa, la cámara y las misiones funcionan igual.</li>
         </ol>
       </div>
     </div>
   </div>
 
   <div class="wrap">
+    <div class="closing">
+      <h2>¿Lista o listo para explorar?</h2>
+      <a class="button" href="app.html">Probar la demo</a>
+    </div>
     <footer>
-      <span>Robot Explorador · proyecto PAP, Equipo 3</span>
+      <span>Robot Explorador · PAP 2026, Equipo 3: Ulises, Tadeo, Ricardo, Diego y Carlos</span>
       <span>HiWonder JetAuto con ROS 2, SLAM, LiDAR y YOLO. Inspirado en Digit 5 de Agility Robotics.</span>
     </footer>
   </div>
