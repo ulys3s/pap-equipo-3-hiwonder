@@ -1,0 +1,186 @@
+<title>Robot Explorador</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Nunito:wght@400;600;800&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: una sola columna de lectura; el héroe muestra el ícono sobre una cuadrícula de mapa SLAM y la ruta punteada del robot. */
+:root {
+  --bg: #fff8ec;
+  --card: #ffffff;
+  --ink: #2b2140;
+  --muted: #6d6380;
+  --line: #e8ddc8;
+  --accent: #5b4bdb;
+  --accent-ink: #ffffff;
+  --trail: #e08a00;
+  --stop: #d93a3a;
+  --grid: rgba(91, 75, 219, 0.09);
+  --display: "Baloo 2", "Trebuchet MS", system-ui, sans-serif;
+  --body: "Nunito", "Trebuchet MS", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #17142a; --card: #221e3a; --ink: #f3efff; --muted: #b3aacb; --line: #3a3358;
+    --accent: #8b7dff; --accent-ink: #17142a; --trail: #f5a524; --stop: #ff6b6b;
+    --grid: rgba(139, 125, 255, 0.12); color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #17142a; --card: #221e3a; --ink: #f3efff; --muted: #b3aacb; --line: #3a3358;
+  --accent: #8b7dff; --accent-ink: #17142a; --trail: #f5a524; --stop: #ff6b6b;
+  --grid: rgba(139, 125, 255, 0.12); color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 17px;
+  line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+main { max-width: 880px; margin: 0 auto; display: grid; gap: 56px; padding-block: 32px 48px; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.1; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(2.4rem, 7vw, 3.6rem); font-weight: 800; }
+h2 { font-size: 1.7rem; font-weight: 800; }
+h3 { font-size: 1.15rem; font-weight: 600; }
+p { margin: 0; }
+.eyebrow { font-family: var(--mono); font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+code, .mono { font-family: var(--mono); font-size: 0.92em; }
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 32px;
+  align-items: center;
+  padding: 32px;
+  border-radius: 28px;
+  border: 2px solid var(--line);
+  background-color: var(--card);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+.hero-text { display: grid; gap: 16px; min-width: 0; }
+.lead { font-size: 1.15rem; max-width: 34em; }
+.hero-icon { width: 168px; height: 168px; border-radius: 38px; display: block; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.button {
+  display: inline-block;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 800;
+  text-decoration: none;
+  padding: 14px 26px;
+  border-radius: 999px;
+}
+.button:focus-visible, a:focus-visible { outline: 3px solid var(--trail); outline-offset: 3px; }
+.note { color: var(--muted); font-size: 0.95rem; }
+
+.section { display: grid; gap: 20px; }
+.tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.tab { display: grid; gap: 6px; padding: 18px; border-top: 3px solid var(--accent); background: var(--card); border-radius: 0 0 16px 16px; }
+.tab p { color: var(--muted); }
+.tab.real { border-top-color: var(--trail); }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 0.92rem; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 14px; height: 4px; margin-right: 6px; vertical-align: middle; background: var(--accent); }
+.legend span.real::before { background: var(--trail); }
+
+.safety { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.fact { display: grid; gap: 2px; }
+.fact strong { font-family: var(--mono); font-size: 1.4rem; color: var(--ink); font-variant-numeric: tabular-nums; }
+.fact span { color: var(--muted); font-size: 0.95rem; }
+.stop-chip { display: inline-block; background: var(--stop); color: #fff; font-weight: 800; border-radius: 999px; padding: 2px 12px; }
+
+.install { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.device { background: var(--card); border: 2px solid var(--line); border-radius: 20px; padding: 20px; display: grid; gap: 12px; align-content: start; }
+.device ol { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; }
+
+footer { border-top: 2px solid var(--line); padding-top: 20px; color: var(--muted); font-size: 0.9rem; display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
+
+@media (max-width: 620px) {
+  .hero { grid-template-columns: 1fr; padding: 22px; }
+  .hero-icon { width: 104px; height: 104px; border-radius: 24px; order: -1; }
+}
+</style>
+
+<main>
+  <header class="hero">
+    <div class="hero-text">
+      <p class="eyebrow">PAP · Equipo 3 · HiWonder JetAuto</p>
+      <h1>Robot Explorador</h1>
+      <p class="lead">Una app para que niñas y niños vean en vivo lo que el robot descubre con su LiDAR y su cámara, y aprendan cómo dibuja un mapa, cómo reconoce objetos y cómo planea una misión.</p>
+      <div class="actions">
+        <a class="button" href="app.html">Probar la demo</a>
+        <span class="note">Robot simulado. No necesitas el robot encendido.</span>
+      </div>
+    </div>
+    <img class="hero-icon" alt="Ícono de Robot Explorador: un robot sobre la cuadrícula de un mapa" src="app-icon.png">
+  </header>
+
+  <section class="section" aria-labelledby="que-hace">
+    <h2 id="que-hace">Qué hay en la app</h2>
+    <div class="legend"><span>Funciona igual en la demo</span><span class="real">Con el robot real necesita PIN de adulto</span></div>
+    <div class="tabs">
+      <article class="tab"><h3>🗺️ Mapa</h3><p>El mapa SLAM en vivo, la flecha del robot, su recorrido y los metros cuadrados descubiertos.</p></article>
+      <article class="tab"><h3>👀 Ojos</h3><p>La cámara del robot y el botón “¿Qué ves, robot?”, que pregunta a YOLO qué objetos hay.</p></article>
+      <article class="tab"><h3>⭐ Retos</h3><p>Adivinar la distancia que mide el LiDAR, contar objetos y calcular el área del mapa para ganar estrellas.</p></article>
+      <article class="tab"><h3>📚 Aprende</h3><p>Tarjetas sobre LiDAR, SLAM, cámara de profundidad, IA, ruedas mecanum y seguridad.</p></article>
+      <article class="tab"><h3>🧭 Mi misión</h3><p>Hasta cuatro puntos en el mapa, con una acción en cada uno. Primero se simula y se ve si choca.</p></article>
+      <article class="tab real"><h3>🕹️ Manejar</h3><p>Conducir despacio con flechas. El robot se niega a avanzar hacia paredes o zonas sin mapa.</p></article>
+      <article class="tab real"><h3>📍 Rutas</h3><p>Ubicar al robot en un mapa guardado y dibujar con el dedo el camino que debe seguir.</p></article>
+      <article class="tab real"><h3>🗂️ Mapas</h3><p>Mapear automático durante 2, 5 o 10 minutos y guardar cada mapa con su miniatura.</p></article>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="seguridad">
+    <h2 id="seguridad">Pensada para un salón con niños</h2>
+    <div class="safety">
+      <div class="fact"><strong><span class="stop-chip">✋ ALTO</span></strong><span>Siempre visible, en todas las pestañas.</span></div>
+      <div class="fact"><strong>10 cm/s</strong><span>Velocidad de las misiones reales, con el LiDAR vigilando al frente.</span></div>
+      <div class="fact"><strong>5 s</strong><span>Si la tablet deja de responder ese tiempo, el robot se detiene solo.</span></div>
+      <div class="fact"><strong>PIN</strong><span>Todo lo que mueve al robot pide el PIN de un adulto.</span></div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="instalar">
+    <h2 id="instalar">Instalarla en iPad, iPhone o tablet</h2>
+    <p class="note">Con el robot encendido, la app vive en el propio robot. La tablet tiene que estar en la misma red que él: el Wi-Fi del propio robot, la red de la Mac o Tailscale.</p>
+    <div class="install">
+      <div class="device">
+        <h3>iPad y iPhone</h3>
+        <ol>
+          <li>Abre Safari y entra a <code>http://&lt;ip-del-robot&gt;:8080</code>.</li>
+          <li>Toca el botón Compartir.</li>
+          <li>Elige “Agregar a pantalla de inicio” y luego “Agregar”.</li>
+          <li>Ábrela desde su ícono: se ve a pantalla completa, sin barra del navegador.</li>
+        </ol>
+      </div>
+      <div class="device">
+        <h3>Tablet Android</h3>
+        <ol>
+          <li>Abre Chrome y entra a <code>http://&lt;ip-del-robot&gt;:8080</code>.</li>
+          <li>Toca el menú ⋮.</li>
+          <li>Elige “Agregar a la pantalla principal” o “Instalar app”.</li>
+        </ol>
+      </div>
+      <div class="device">
+        <h3>Sin robot</h3>
+        <ol>
+          <li>Abre esta página y toca “Probar la demo”.</li>
+          <li>Todo funciona con un robot simulado: mapa, cámara, retos y misiones.</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>Robot Explorador · proyecto PAP, Equipo 3</span>
+    <span>HiWonder JetAuto con ROS 2, SLAM, LiDAR y YOLO</span>
+  </footer>
+</main>

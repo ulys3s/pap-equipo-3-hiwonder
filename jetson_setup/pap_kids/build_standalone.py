@@ -31,6 +31,7 @@ def main():
     camera = data_uri("demo-camera.svg", "image/svg+xml")
     html = html.replace('<link rel="manifest" href="manifest.webmanifest">\n', "")
     html = html.replace('href="icon.svg"', 'href="%s"' % icon)
+    html = html.replace('href="icon-180.png"', 'href="%s"' % data_uri("icon-180.png", "image/png"))
     html = html.replace('<link rel="stylesheet" href="style.css">', "<style>\n%s</style>" % read("style.css"))
     # Todos los <script src="*.js"> en orden, como un solo bloque en línea.
     tags = re.findall(r'[ \t]*<script src="([\w.-]+\.js)"></script>\n?', html)
