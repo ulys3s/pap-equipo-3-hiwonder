@@ -101,8 +101,28 @@ code, .mono { font-family: var(--mono); font-size: 0.92em; }
 .device { background: var(--card); border: 2px solid var(--line); border-radius: 20px; padding: 20px; display: grid; gap: 12px; align-content: start; }
 .device ol { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; }
 
+.compare { display: grid; gap: 0; border: 2px solid var(--line); border-radius: 20px; overflow: hidden; background: var(--card); }
+.row { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr); gap: 20px; padding: 18px 20px; border-top: 2px solid var(--line); }
+.row:first-child { border-top: none; }
+.row > * { min-width: 0; }
+.row.head { background: var(--bg); padding-block: 12px; }
+.row.head span { font-family: var(--mono); font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.row h3 { font-size: 1.05rem; }
+.row .digit { color: var(--muted); }
+.row .ours { border-left: 3px solid var(--trail); padding-left: 14px; }
+.row .label { display: none; font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 0.92em; white-space: nowrap; }
+.next { margin: 0; padding-left: 1.3em; display: grid; gap: 10px; max-width: 40em; }
+.source { color: var(--muted); font-size: 0.92rem; }
+.source a, footer a { color: var(--accent); }
+
 footer { border-top: 2px solid var(--line); padding-top: 20px; color: var(--muted); font-size: 0.9rem; display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
 
+@media (max-width: 720px) {
+  .row { grid-template-columns: 1fr; gap: 10px; }
+  .row.head { display: none; }
+  .row .label { display: block; }
+}
 @media (max-width: 620px) {
   .hero { grid-template-columns: 1fr; padding: 22px; }
   .hero-icon { width: 104px; height: 104px; border-radius: 24px; order: -1; }
@@ -112,9 +132,10 @@ footer { border-top: 2px solid var(--line); padding-top: 20px; color: var(--mute
 <main>
   <header class="hero">
     <div class="hero-text">
-      <p class="eyebrow">PAP · Equipo 3 · HiWonder JetAuto</p>
+      <p class="eyebrow">PAP · Equipo 3 · Primer avance hacia un robot trabajador</p>
       <h1>Robot Explorador</h1>
-      <p class="lead">Una app para que niñas y niños vean en vivo lo que el robot descubre con su LiDAR y su cámara, y aprendan cómo dibuja un mapa, cómo reconoce objetos y cómo planea una misión.</p>
+      <p class="lead">Nuestro proyecto se inspira en Digit 5, el robot humanoide de Agility Robotics que mueve contenedores en almacenes y fábricas. Antes de llegar a piernas y brazos construimos la base: un JetAuto de HiWonder que ya dibuja mapas, sabe dónde está, reconoce objetos y cumple misiones.</p>
+      <p>Esta app deja que niñas y niños vean en vivo lo que descubre y aprendan cómo piensa.</p>
       <div class="actions">
         <a class="button" href="app.html">Probar la demo</a>
         <span class="note">Robot simulado. No necesitas el robot encendido.</span>
@@ -122,6 +143,52 @@ footer { border-top: 2px solid var(--line); padding-top: 20px; color: var(--mute
     </div>
     <img class="hero-icon" alt="Ícono de Robot Explorador: un robot sobre la cuadrícula de un mapa" src="app-icon.png">
   </header>
+
+  <section class="section" aria-labelledby="digit">
+    <div>
+      <p class="eyebrow">La meta y el avance</p>
+      <h2 id="digit">De Digit 5 a nuestro JetAuto</h2>
+    </div>
+    <p class="note">Un robot que trabaja junto a personas necesita las mismas habilidades, sea humanoide o tenga ruedas. Esto es lo que hace Digit 5 y lo que ya hace nuestro robot.</p>
+    <div class="compare" role="table" aria-label="Comparación entre Digit 5 y el JetAuto del equipo">
+      <div class="row head" role="row"><span role="columnheader">Habilidad</span><span role="columnheader">Digit 5 (la inspiración)</span><span role="columnheader">Nuestro JetAuto (el avance)</span></div>
+      <div class="row" role="row">
+        <h3 role="rowheader">Hacer un trabajo útil</h3>
+        <p class="digit" role="cell"><span class="label">Digit 5</span>Levanta una y otra vez contenedores de <span class="num">23 kg</span> y los acomoda en repisas de hasta <span class="num">1.75 m</span>.</p>
+        <p class="ours" role="cell"><span class="label">Nuestro JetAuto</span>Cumple misiones de hasta cuatro puntos en el mapa, con una acción en cada uno: esperar, girar, tomar foto, reconocer con YOLO o medir con el LiDAR.</p>
+      </div>
+      <div class="row" role="row">
+        <h3 role="rowheader">Moverse por el lugar</h3>
+        <p class="digit" role="cell"><span class="label">Digit 5</span>Recorre almacenes y plantas de manufactura donde trabajan personas.</p>
+        <p class="ours" role="cell"><span class="label">Nuestro JetAuto</span>Dibuja el mapa con SLAM y su LiDAR, lo guarda, y después se ubica en él para ir a donde le indiques con el dedo.</p>
+      </div>
+      <div class="row" role="row">
+        <h3 role="rowheader">Cuidar a las personas</h3>
+        <p class="digit" role="cell"><span class="label">Digit 5</span>Sus sensores detectan a quien se acerca. Entonces deja la carga, se sienta en el piso y corta la energía de sus motores.</p>
+        <p class="ours" role="cell"><span class="label">Nuestro JetAuto</span>Frena si algo está a menos de <span class="num">30 cm</span> al frente, avanza a <span class="num">10 cm/s</span>, se detiene si la tablet deja de responder <span class="num">5 s</span> y tiene ALTO en todas las pantallas.</p>
+      </div>
+      <div class="row" role="row">
+        <h3 role="rowheader">Ver y reconocer</h3>
+        <p class="digit" role="cell"><span class="label">Digit 5</span>Usa un conjunto de sensores para saber dónde hay gente a su alrededor.</p>
+        <p class="ours" role="cell"><span class="label">Nuestro JetAuto</span>Su cámara de profundidad y la red neuronal YOLO reconocen personas, sillas, botellas y otros objetos, y calculan a qué distancia están.</p>
+      </div>
+      <div class="row" role="row">
+        <h3 role="rowheader">Trabajar todo el día</h3>
+        <p class="digit" role="cell"><span class="label">Digit 5</span>Hasta <span class="num">20 h</span> diarias: su batería dura <span class="num">90 min</span> y se recarga en <span class="num">9 min</span>.</p>
+        <p class="ours" role="cell"><span class="label">Nuestro JetAuto</span>Por ahora la app muestra su batería en todo momento. Cargarse solo es parte de lo que falta.</p>
+      </div>
+    </div>
+    <p class="source">Datos de Digit 5: Jonathan W. Hurst, “The Robot I Didn't Expect to Build”, <a href="https://spectrum.ieee.org/agility-robotics-digit-5-redesign">IEEE Spectrum</a>, 19 de octubre de 2026.</p>
+  </section>
+
+  <section class="section" aria-labelledby="siguiente">
+    <h2 id="siguiente">Ideas para el siguiente avance</h2>
+    <ul class="next">
+      <li>Que la misión se pause sola cuando YOLO vea a una persona cerca, como hace Digit.</li>
+      <li>Llevar un objeto pequeño de un punto del mapa a otro, el primer paso hacia mover contenedores.</li>
+      <li>Volver solo a cargarse cuando la batería esté baja.</li>
+    </ul>
+  </section>
 
   <section class="section" aria-labelledby="que-hace">
     <h2 id="que-hace">Qué hay en la app</h2>
@@ -135,16 +202,6 @@ footer { border-top: 2px solid var(--line); padding-top: 20px; color: var(--mute
       <article class="tab real"><h3>🕹️ Manejar</h3><p>Conducir despacio con flechas. El robot se niega a avanzar hacia paredes o zonas sin mapa.</p></article>
       <article class="tab real"><h3>📍 Rutas</h3><p>Ubicar al robot en un mapa guardado y dibujar con el dedo el camino que debe seguir.</p></article>
       <article class="tab real"><h3>🗂️ Mapas</h3><p>Mapear automático durante 2, 5 o 10 minutos y guardar cada mapa con su miniatura.</p></article>
-    </div>
-  </section>
-
-  <section class="section" aria-labelledby="seguridad">
-    <h2 id="seguridad">Pensada para un salón con niños</h2>
-    <div class="safety">
-      <div class="fact"><strong><span class="stop-chip">✋ ALTO</span></strong><span>Siempre visible, en todas las pestañas.</span></div>
-      <div class="fact"><strong>10 cm/s</strong><span>Velocidad de las misiones reales, con el LiDAR vigilando al frente.</span></div>
-      <div class="fact"><strong>5 s</strong><span>Si la tablet deja de responder ese tiempo, el robot se detiene solo.</span></div>
-      <div class="fact"><strong>PIN</strong><span>Todo lo que mueve al robot pide el PIN de un adulto.</span></div>
     </div>
   </section>
 
@@ -181,6 +238,6 @@ footer { border-top: 2px solid var(--line); padding-top: 20px; color: var(--mute
 
   <footer>
     <span>Robot Explorador · proyecto PAP, Equipo 3</span>
-    <span>HiWonder JetAuto con ROS 2, SLAM, LiDAR y YOLO</span>
+    <span>HiWonder JetAuto con ROS 2, SLAM, LiDAR y YOLO. Inspirado en Digit 5 de Agility Robotics.</span>
   </footer>
 </main>
