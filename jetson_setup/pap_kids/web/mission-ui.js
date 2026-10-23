@@ -189,22 +189,7 @@ function drawMissionMap() {
   const pose = mui.sim ? mui.sim.pose : (state.map.robot ? { x: state.map.robot.x_m, y: state.map.robot.y_m, yaw: state.map.robot.yaw_rad } : null);
   if (pose) {
     const [cx, cy] = view.toCanvas(pose.x, pose.y);
-    const r = 14;
-    missionCtx.save();
-    missionCtx.translate(cx, cy);
-    missionCtx.rotate(-pose.yaw);
-    missionCtx.fillStyle = mui.sim ? cssColor("--map-trail") : cssColor("--accent");
-    missionCtx.strokeStyle = "#ffffff";
-    missionCtx.lineWidth = 3;
-    missionCtx.beginPath();
-    missionCtx.moveTo(r * 1.3, 0);
-    missionCtx.lineTo(-r * 0.8, r * 0.85);
-    missionCtx.lineTo(-r * 0.4, 0);
-    missionCtx.lineTo(-r * 0.8, -r * 0.85);
-    missionCtx.closePath();
-    missionCtx.fill();
-    missionCtx.stroke();
-    missionCtx.restore();
+    drawMiniRobot(missionCtx, cx, cy, pose.yaw, 12, mui.sim ? cssColor("--map-trail") : cssColor("--accent"));
   }
 }
 

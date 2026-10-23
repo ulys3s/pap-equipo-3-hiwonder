@@ -111,18 +111,7 @@ function drawPainted(ctx, painted, W, extras) {
   line(extras.live, cssColor("--map-trail"), 5);
   if (extras.robot) {
     const [cx, cy] = v.toCanvas(extras.robot.x, extras.robot.y);
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(-extras.robot.yaw);
-    ctx.fillStyle = cssColor("--accent");
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(19, 0); ctx.lineTo(-12, 13); ctx.lineTo(-6, 0); ctx.lineTo(-12, -13);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
+    drawMiniRobot(ctx, cx, cy, extras.robot.yaw, 12, cssColor("--accent"));
   }
 }
 

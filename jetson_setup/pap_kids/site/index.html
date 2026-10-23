@@ -182,6 +182,30 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
 .adds li span { color: var(--muted); }
 @media (max-width: 860px) { .origin { grid-template-columns: 1fr; } }
 @media (max-width: 520px) { .origin-grid { grid-template-columns: 1fr; } }
+.workshop { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+.steps { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.steps li { background: var(--card); border: 2px solid var(--line); border-top: 4px solid var(--accent); border-radius: 14px; padding: 12px; display: grid; gap: 4px; align-content: start; }
+.steps li b { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.08em; color: var(--trail); }
+.steps li strong { font-family: var(--display); font-size: 1.05rem; line-height: 1.1; }
+.steps li span { color: var(--muted); font-size: 0.9rem; }
+.timebar { display: grid; grid-template-columns: 75fr 15fr; border-radius: 12px; overflow: hidden; font-weight: 800; font-size: 0.92rem; }
+.timebar div { padding: 10px 14px; color: #ffffff; }
+.timebar div:first-child { background: var(--accent); }
+.timebar div:last-child { background: var(--trail); text-align: center; }
+.u-card { background: var(--card); border: 2px solid var(--line); border-radius: 20px; padding: 16px; display: grid; gap: 10px; }
+.u-card svg { width: 100%; height: auto; display: block; }
+.u-card text { fill: var(--muted); font-family: var(--mono); font-size: 12px; }
+.u-path { fill: none; stroke: var(--trail); stroke-width: 4; stroke-dasharray: 2 10; stroke-linecap: round; }
+.u-arrow { fill: var(--trail); }
+.u-bot { fill: var(--accent); }
+pre.code { margin: 0; background: #0b1f3f; color: #d8e6fb; border-radius: 14px; padding: 14px 16px; overflow-x: auto; font-family: var(--mono); font-size: 0.8rem; line-height: 1.5; }
+.pitch { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; padding: 0; list-style: none; }
+.pitch li { background: var(--card); border: 2px solid var(--line); border-radius: 999px; padding: 6px 14px; font-weight: 700; }
+.pitch li + li::before { content: "→"; color: var(--trail); margin-right: 8px; }
+.question { font-family: var(--display); font-size: clamp(1.3rem, 3.4vw, 1.8rem); font-weight: 800; line-height: 1.2; color: var(--accent); max-width: 30em; }
+.partners { background: #ffffff; border-radius: 14px; padding: 8px 12px; border: 2px solid var(--line); }
+.partners img { width: 100%; max-width: 640px; margin: 0 auto; }
+@media (max-width: 860px) { .workshop { grid-template-columns: 1fr; } .steps { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); } }
 </style>
 
 <main>
@@ -225,6 +249,16 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
       <h2>Esto empezó con RoboMeshA</h2>
       <p class="note">RoboMeshA es la plataforma de robótica portátil del PAP del ITESO. Lleva robótica e IA a prepas sin laboratorio: te conectas desde el navegador y no instalas nada.</p>
     </div>
+    <div class="gallery" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);">
+      <figure class="shot">
+        <img src="img/stem-equipo.jpg" width="1094" height="819" loading="lazy" alt="Estudiantes del PAP armando un módulo hexagonal de RoboMeshA en el laboratorio">
+        <figcaption><span class="tag">Real</span>Armando un módulo de RoboMeshA en el laboratorio del ITESO.</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="img/robomesha-configuraciones.jpg" width="1076" height="717" loading="lazy" alt="Render de un módulo hexagonal de RoboMeshA y cuatro formas de acoplar varios módulos">
+        <figcaption>Cada módulo es un hexágono con botón de paro. Se acoplan en línea, zigzag, colmena o Y.</figcaption>
+      </figure>
+    </div>
     <div class="chips">
       <div class="chip"><strong>15</strong><span>estudiantes de ingeniería</span></div>
       <div class="chip"><strong>2</strong><span>robots construidos</span></div>
@@ -260,6 +294,57 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
       </div>
     </div>
     <p class="source">RoboMeshA: Ashley Moran, “Mexican EPICS in IEEE Team Builds Portable Educational Platform”, <a href="https://spectrum.ieee.org/epics-in-ieee-portable-educational">IEEE Spectrum</a>, 24 de septiembre de 2026. Figuras del chasis y las ruedas: Álvaro Villaseñor Padilla, reporte PAP <a href="https://hdl.handle.net/11117/11558">“RoboMesha”</a>, ITESO, 2025. Kit base: <a href="https://www.hiwonder.com/products/jetauto">JetAuto de HiWonder</a>.</p>
+  </div>
+
+  <div class="wrap section" id="taller">
+    <div class="section-head">
+      <p class="eyebrow">Taller HS Stem Day · Prepa ITESO</p>
+      <h2>Del PAP a la Prepa</h2>
+      <p class="note">90 minutos para pasar de usar un robot a proponer el tuyo. Lo usas, entiendes cómo se mueve, le das otra intención y la defiendes en un pitch.</p>
+    </div>
+    <figure class="shot">
+      <img src="img/stem-encuentro.jpg" width="1400" height="788" loading="lazy" alt="Cartel del encuentro Conoce RoboMeshA en Prepa ITESO, con los módulos y sus configuraciones">
+      <figcaption>El cartel del encuentro en Prepa ITESO.</figcaption>
+    </figure>
+    <div class="timebar" aria-label="75 minutos de taller y 15 de interacción"><div>75 min · Taller: un sprint de apropiación tecnológica</div><div>15 min · Con el robot</div></div>
+    <ol class="steps" aria-label="Las cinco etapas del taller">
+      <li><b>1</b><strong>Uso</strong><span>Lo manejas a control remoto y le pides una ruta en U.</span></li>
+      <li><b>2</b><strong>Comprensión</strong><span>Descubres cómo 4 motores y 4 ruedas mecanum crean cada movimiento.</span></li>
+      <li><b>3</b><strong>Ajuste</strong><span>Le das una nueva intención, con GenAI como ayuda.</span></li>
+      <li><b>4</b><strong>Decisión</strong><span>Eliges qué conservar, qué cambiar y qué agregar.</span></li>
+      <li><b>5</b><strong>Propuesta</strong><span>Presentas tu idea en un pitch de 60 segundos.</span></li>
+    </ol>
+    <div class="workshop">
+      <div class="u-card">
+        <h3>Reto: la trayectoria en U</h3>
+        <svg viewBox="0 0 360 260" role="img" aria-labelledby="u-title">
+          <title id="u-title">Trayectoria en U: el robot avanza, se desliza de lado y retrocede sin girar; la nariz siempre apunta hacia arriba</title>
+          <path d="M70 210 V70 H290 V210" class="u-path"/>
+          <path d="M70 120 l-7 12 h14 z M180 70 l-12 -7 v14 z M290 150 l-7 -12 h14 z" class="u-arrow"/>
+          <g stroke="#ffffff" stroke-linejoin="round" stroke-width="2.5"><polygon points="83.9,230.0 70.0,238.0 56.1,230.0 56.1,214.0 70.0,206.0 83.9,214.0" class="u-bot"/><polyline points="60.4,210.8 70.0,194.0 79.6,210.8" class="u-bot"/><circle cx="70" cy="222" r="4.5" fill="#e5383b" stroke-width="1.5"/></g>
+          <g stroke="#ffffff" stroke-linejoin="round" stroke-width="2.5"><polygon points="303.9,230.0 290.0,238.0 276.1,230.0 276.1,214.0 290.0,206.0 303.9,214.0" class="u-bot"/><polyline points="280.4,210.8 290.0,194.0 299.6,210.8" class="u-bot"/><circle cx="290" cy="222" r="4.5" fill="#e5383b" stroke-width="1.5"/></g>
+          <text x="70" y="254" text-anchor="middle">HOME</text><text x="290" y="254" text-anchor="middle">FIN</text>
+          <text x="58" y="140" text-anchor="end">Avanzar</text>
+          <text x="180" y="54" text-anchor="middle">Desplazarse de lado</text>
+          <text x="278" y="140" text-anchor="end">Retroceder</text>
+        </svg>
+        <p class="note">La nariz nunca gira. Las ruedas mecanum dejan que el robot se deslice de lado. Luego espera, hace la U al revés y lo repite 3 veces.</p>
+      </div>
+      <div class="section" style="gap: 14px;">
+        <h3>Del movimiento al código</h3>
+        <p class="note">Se parte de un Freenove 4WD con ruedas mecanum. La meta no es construir otro Freenove, sino descubrir qué puedes crear a partir de él.</p>
+<pre class="code">void forward1m() { Motor_M_Move( V,  V,  V,  V); delay(T1M); stopCar(); }
+void right1m()   { Motor_M_Move( V, -V,  V, -V); delay(T1M); stopCar(); }
+void back1m()    { Motor_M_Move(-V, -V, -V, -V); delay(T1M); stopCar(); }
+void left1m()    { Motor_M_Move(-V,  V, -V,  V); delay(T1M); stopCar(); }</pre>
+        <p class="note">Cambia el signo de dos ruedas y el robot pasa de avanzar a moverse de lado. En nuestro JetAuto pasa lo mismo, solo que lo decide ROS 2.</p>
+        <h3>Tu pitch de 1 minuto</h3>
+        <ul class="pitch">
+          <li>Problema</li><li>Lo que existe</li><li>Tu solución</li><li>Beneficios</li><li>Cómo se usa</li><li>Tu sueño</li>
+        </ul>
+      </div>
+    </div>
+    <p class="question">¿Qué le cambiarías tú para crear la siguiente versión de RoboMeshA?</p>
   </div>
 
   <div class="wrap section" id="robot">
@@ -499,6 +584,7 @@ footer { border-top: 2px solid var(--line); padding-block: 20px 8px; color: var(
       <h2>¿Lista o listo para explorar?</h2>
       <a class="button" href="app.html">Probar la demo</a>
     </div>
+    <div class="partners"><img src="img/aliados.png" width="1200" height="400" loading="lazy" alt="EPICS in IEEE, ITESO, IEEE Sección Guadalajara y Prepa ITESO"></div>
     <footer>
       <span>Robot Explorador · PAP 2026, Equipo 3: Ulises, Tadeo, Ricardo, Diego y Carlos</span>
       <span>HiWonder JetAuto con ROS 2, SLAM, LiDAR y YOLO. Parte de RoboMeshA (ITESO) e inspirado en Digit 5 de Agility Robotics.</span>
