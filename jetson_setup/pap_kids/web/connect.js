@@ -231,8 +231,8 @@ class BrowserDemoRobot {
     if (route === "/api/adult/lock") { this.adult = null; return { ok: true }; }
     if (route === "/api/adult/unlock") {
       if (body.pin !== "1234") fail("PIN incorrecto. En el modo demo el PIN es 1234.");
-      this.adult = { token: "demo-" + Math.random().toString(36).slice(2), expires: Date.now() + 300000 };
-      return { ok: true, token: this.adult.token, expires_in_s: 300, demo: true };
+      this.adult = { token: "demo-" + Math.random().toString(36).slice(2), expires: Date.now() + 1800000 };
+      return { ok: true, token: this.adult.token, expires_in_s: 1800, demo: true };
     }
     if (route === "/api/mission/validate") {
       const errors = validateMission(body.mission, null);
@@ -246,14 +246,13 @@ class BrowserDemoRobot {
       const errors = validateMission(body.mission, null);
       if (errors.length) fail(errors[0], { errors });
       const checks = [
-        { id: "armed", label: "Robot armado presencialmente", ok: false },
         { id: "battery", label: "Batería por encima del límite", ok: true },
         { id: "lidar", label: "LiDAR reciente", ok: true },
         { id: "odom", label: "Odometría reciente", ok: true },
         { id: "map", label: "Mapa SLAM reciente", ok: true },
         { id: "idle", label: "Sin otra misión activa", ok: true },
       ];
-      fail("Robot simulado: nunca está armado, así que la misión real no puede iniciar.", { checks });
+      fail("Robot simulado: la misión real sólo corre en el robot.", { checks });
     }
     fail("Ruta inexistente");
   }
@@ -323,6 +322,9 @@ class BrowserDemoRobot {
     }
     if (route === "/api/route/heartbeat") return { ok: true };
     needAdult();
+    if (route === "/api/explore/start" || route === "/api/map/save") {
+      fail("Robot simulado: crear y guardar mapas sólo corre en el robot real.");
+    }
     if (route === "/api/nav/mode") {
       if (!["slam", "localization"].includes(body.mode)) fail("Modo desconocido");
       this.navMode = body.mode;

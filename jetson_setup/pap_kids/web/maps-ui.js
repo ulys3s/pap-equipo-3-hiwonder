@@ -268,7 +268,7 @@ $("maps-unlock").addEventListener("click", async () => {
     const result = await postJson("/api/adult/unlock", { pin: $("maps-pin").value });
     mui.adultToken = result.token;
     mui.adultExpires = Date.now() + result.expires_in_s * 1000;
-    mapsFeedback("🔓 Adulto verificado por 5 minutos.", "good");
+    mapsFeedback("🔓 Adulto verificado por 30 minutos.", "good");
   } catch (e) {
     mapsFeedback("🔒 " + e.message, "bad");
   } finally {
@@ -316,8 +316,8 @@ $("maps-use").addEventListener("click", () => {
   if (!name || !needAdult("Cargar el mapa", false)) return;
   mapsAction(async () => {
     mapsFeedback("📥 Cargando “" + friendlyMapName(name) + "” en el robot… (unos segundos)");
-    mpu.nav = await api("/api/nav/mode", { method: "POST", timeoutMs: 70000, headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: mui.adultToken, mode: "localization", map: name }) });
+    mpu.nav = await setNavMode("localization", name,
+      () => mapsFeedback("⏳ El robot sigue cargando “" + friendlyMapName(name) + "”… (puede tardar hasta un minuto)"));
     if (mpu.nav.initial_pose_from_slam) {
       mapsFeedback("✅ Mapa cargado y el robot ya sabe dónde está (venía de mapear este lugar).", "good");
     } else {
@@ -379,7 +379,7 @@ function renderMapsControls() {
   modeChip.className = "chip " + (nav.mode === "localization" ? "chip-ready" : "chip-edit");
   modeChip.textContent = nav.mode === "localization" ? "📍 Usando: " + friendlyMapName(nav.map) : "🧭 Mapeando (SLAM)";
   const left = Math.max(0, Math.round((mui.adultExpires - Date.now()) / 1000));
-  $("maps-adult-status").textContent = mapsAdultReady() ? "🔓 Desbloqueado por " + formatTime(left) + "." : "🔒 Bloqueado. El desbloqueo dura 5 minutos.";
+  $("maps-adult-status").textContent = mapsAdultReady() ? "🔓 Desbloqueado por " + formatTime(left) + "." : "🔒 Bloqueado. El desbloqueo dura 30 minutos.";
 }
 
 // Al cambiar entre robot simulado y real, la lista es otra.

@@ -15,6 +15,7 @@ import mimetypes
 import os
 import random
 import struct
+import unicodedata
 import threading
 import time
 import urllib.error
@@ -144,7 +145,7 @@ class DemoRobot:
         return {
             "ok": True,
             "demo": True,
-            "armed": False,
+            "armed": True,
             "lidar_ready": True,
             "camera_ready": True,
             "map_ready": True,
@@ -321,6 +322,16 @@ NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 # Mapeo automático desde la app: duraciones fijas y distancia tope del puente.
 EXPLORE_DURATIONS_S = (120, 300, 600)
 EXPLORE_MAX_DISTANCE_M = 25.0
+MAP_LABEL_MAX = 40
+
+
+def map_name_from_label(label):
+    """Nombre de archivo seguro a partir de lo que escribe el usuario ("Salón 3" -> "Salon_3")."""
+    if not isinstance(label, str):
+        return None
+    text = unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode("ascii")
+    text = re.sub(r"[^A-Za-z0-9_-]+", "_", text).strip("_-")[:MAP_LABEL_MAX]
+    return text if text and NAME_RE.match(text) else None
 MAX_BODY_BYTES = 65536
 
 
@@ -523,7 +534,8 @@ class KidsHandler(BaseHTTPRequestHandler):
         battery = status.get("battery_raw")
         minimum = status.get("minimum_battery_mv", 10230)
         return [
-            {"id": "armed", "label": "Robot armado presencialmente", "ok": bool(status.get("armed"))},
+            # El robot queda armado desde que enciende (PAP_AUTO_ARM_ON_BOOT=1); el puente
+            # sigue rechazando movimiento si alguien lo desarma, pero la app ya no lo pregunta.
             {"id": "battery", "label": "Batería por encima del límite", "ok": battery is not None and battery >= minimum},
             {"id": "lidar", "label": "LiDAR reciente", "ok": bool(status.get("lidar_ready"))},
             {"id": "odom", "label": "Odometría reciente", "ok": bool(status.get("odom_ready", status.get("demo")))},
@@ -673,7 +685,7 @@ class KidsHandler(BaseHTTPRequestHandler):
                 return self._send(400, {"ok": False, "error": "Mapa inválido"})
             payload = {"mode": body["mode"], "map": body.get("map")}
             return self._demo_call(robot.set_nav_mode, payload["mode"], payload["map"]) if robot \
-                else self._bridge_post("/nav/mode", payload, 50.0)
+                else self._bridge_post("/nav/mode", payload, 90.0)
         if path == "/api/nav/initial_pose":
             error = only("x_m", "y_m", "yaw_rad")
             values = [body.get(k) for k in ("x_m", "y_m", "yaw_rad")]
@@ -693,21 +705,27 @@ class KidsHandler(BaseHTTPRequestHandler):
             return self._bridge_post("/routes/" + name, {"name": str(body.get("name", "Ruta"))[:40],
                                                          "points": body["points"]}, 10.0)
         if path == "/api/explore/start":
-            error = only("duration_s", "fresh")
+            error = only("duration_s", "fresh", "name")
             duration = body.get("duration_s", 300)
             if error or duration not in EXPLORE_DURATIONS_S or not isinstance(body.get("fresh", True), bool):
                 return self._send(400, {"ok": False, "error": error or "Duración de mapeo inválida"})
+            name = map_name_from_label(body["name"]) if "name" in body else None
+            if "name" in body and not name:
+                return self._send(400, {"ok": False, "error": "Escribe un nombre para el mapa (letras o números)."})
             if robot:
                 return self._send(409, {"ok": False, "error": "Robot simulado: el mapeo automático sólo corre en el robot."})
-            return self._bridge_post("/explore/start", {"duration_s": duration, "max_distance_m": EXPLORE_MAX_DISTANCE_M,
-                                                        "fresh": body.get("fresh", True)}, 30.0)
+            payload = {"duration_s": duration, "max_distance_m": EXPLORE_MAX_DISTANCE_M, "fresh": body.get("fresh", True)}
+            if name:
+                payload["name"] = name
+            return self._bridge_post("/explore/start", payload, 30.0)
         if path == "/api/map/save":
-            error = only()
-            if error:
-                return self._send(400, {"ok": False, "error": error})
+            error = only("name")
+            name = map_name_from_label(body["name"]) if "name" in body else None
+            if error or ("name" in body and not name):
+                return self._send(400, {"ok": False, "error": error or "Nombre de mapa inválido"})
             if robot:
                 return self._send(409, {"ok": False, "error": "Robot simulado: no hay mapa real que guardar."})
-            return self._bridge_post("/map/save", {}, 30.0)
+            return self._bridge_post("/map/save", {"name": name} if name else {}, 30.0)
         if path == "/api/drive":
             error = only("linear_mps", "angular_rps")
             values = [body.get("linear_mps"), body.get("angular_rps")]

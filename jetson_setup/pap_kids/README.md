@@ -31,6 +31,28 @@ lo carga con AMCL; si es el mapa que se acaba de dibujar, el robot ya queda
 ubicado. **💾 Guardar ya** guarda el mapa SLAM actual (por ejemplo, después de
 manejarlo a mano).
 
+## Crear mapa
+
+Pestaña **🛰️ Crear mapa**: escribe un nombre (por ejemplo «Salón 3»), elige el
+tiempo máximo y pulsa **🛰️ Crear mapa automático**. El robot hace SLAM solo con
+el LiDAR y, al terminar o al pulsar **✋ Detener y guardar**, el mapa queda en
+**Mis mapas** con ese nombre (sin acentos ni espacios: `Salon_3`; si ya existe,
+`Salon_3_2`). Pide PIN de adulto y la casilla de área despejada.
+
+## Manejar (control remoto)
+
+Pestaña **🕹️ Manejar**. No necesita mapa ni SLAM: el LiDAR vigila al frente,
+atrás y alrededor y frena a 30 cm. Si hay un mapa cargado y el robot está
+ubicado, además no avanza hacia las paredes del mapa.
+
+## Conexión
+
+Conecta el celular a la Wi-Fi del robot (`HW-25012479`) y abre
+`http://192.168.149.1:8080`. Desde `https://robomesha.site` la app sólo funciona
+en modo demo: el navegador no deja que una página https llame al robot por http.
+El robot queda armado desde que enciende (`PAP_AUTO_ARM_ON_BOOT=1`), así que la
+app ya no lo pregunta; el desbloqueo de adulto dura 30 minutos.
+
 ## Misión real
 
 En **Mi misión**, **🚀 Iniciar en el robot** manda los mismos tramos que la

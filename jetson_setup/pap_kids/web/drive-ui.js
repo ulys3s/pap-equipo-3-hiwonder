@@ -1,8 +1,9 @@
 "use strict";
 
-// Manejo manual. Mientras se mantiene una flecha, la app manda una orden cada
-// 150 ms; el puente se detiene solo si deja de recibirlas (0.45 s) y revisa
-// LiDAR y mapa antes de cada paso, así que no cruza paredes ni zonas sin mapa.
+// Manejo manual (control remoto). Mientras se mantiene una flecha, la app manda
+// una orden cada 150 ms; el puente se detiene solo si deja de recibirlas (0.45 s)
+// y revisa el LiDAR antes de cada paso. No necesita mapa: si hay uno cargado y el
+// robot está ubicado, además evita las paredes del mapa.
 const DRIVE_SEND_MS = 150;
 const DRIVE_TURN_RPS = 0.5;
 const DRIVE_MAP_MS = 400;
@@ -22,9 +23,7 @@ function driveFeedback(text, kind) {
 function driveChecks() {
   const s = state.status || {};
   return [
-    [s.demo ? "Robot armado (simulado en demo)" : "Robot armado presencialmente", !!s.armed || !!s.demo],
     ["LiDAR y batería listos", !!s.demo || (!!s.lidar_ready && s.battery_raw != null && s.battery_raw >= (s.minimum_battery_mv || 10230))],
-    ["Robot ubicado en el mapa", !!(state.map && state.map.robot)],
     ["PIN de adulto", adultTokenValid()],
     ["Adulto confirmó", $("drive-confirm").checked],
   ];
@@ -49,10 +48,15 @@ function renderDrive() {
   chip.textContent = ready ? (dui.cmd ? "🚗 Manejando" : "🔓 Listo para manejar") : "🔒 Bloqueado";
   chip.className = "chip " + (ready ? "chip-ready" : "chip-locked");
   const mapChip = $("drive-map-chip");
-  mapChip.textContent = state.map && state.map.robot ? "🗺️ Mapa en tiempo real" : "🗺️ Sin mapa o robot sin ubicar";
+  mapChip.textContent = state.map && state.map.robot ? "🗺️ Con mapa + sensores" : "📡 Solo sensores (sin mapa)";
+  const s = state.status || {};
+  const cm = (v) => (v == null ? "--" : Math.round(v * 100) + " cm");
+  $("drive-front").textContent = cm(s.front_clearance_m);
+  $("drive-rear").textContent = cm(s.rear_clearance_m);
+  $("drive-lidar").textContent = s.lidar_ready || s.demo ? "✅ Leyendo" : "❌ Apagado";
   const left = Math.max(0, Math.round((mui.adultExpires - Date.now()) / 1000));
   $("drive-adult-status").textContent = adultTokenValid()
-    ? "🔓 Desbloqueado por " + formatTime(left) + "." : "🔒 Bloqueado. El desbloqueo dura 5 minutos.";
+    ? "🔓 Desbloqueado por " + formatTime(left) + "." : "🔒 Bloqueado. El desbloqueo dura 30 minutos.";
   if (!adultTokenValid() && dui.cmd) releaseDrive();
 }
 
@@ -147,7 +151,7 @@ $("drive-unlock").addEventListener("click", async () => {
     const result = await postJson("/api/adult/unlock", { pin: $("drive-pin").value });
     mui.adultToken = result.token;
     mui.adultExpires = Date.now() + result.expires_in_s * 1000;
-    driveFeedback("🔓 Adulto verificado por 5 minutos.", "good");
+    driveFeedback("🔓 Adulto verificado por 30 minutos.", "good");
   } catch (e) {
     driveFeedback("🔒 " + e.message, "bad");
   } finally {
@@ -176,5 +180,5 @@ function onDriveMapUpdated(off, map, bounds) {
 }
 
 setInterval(() => { if (driveActive()) pollMap(); }, DRIVE_MAP_MS);
-setInterval(() => { if (driveActive()) renderDrive(); }, 1000);
+setInterval(() => { if (driveActive()) renderDrive(); }, 500);
 renderDrive();

@@ -66,7 +66,7 @@ class KidsServerTest(unittest.TestCase):
         for path in ("/api/arm", "/arm", "/api/../arm", "/api/disarm"):
             self.assertIn(self.request(path, "POST", {"seconds": 300})[0], (404, 405))
         status = json.loads(self.request("/api/status")[1])
-        self.assertFalse(status["armed"])
+        self.assertTrue(status["armed"])   # el robot real queda armado al encender
 
     def test_motion_routes_absent_from_whitelist(self):
         targets = {target for _, target, _ in kids.PROXY_ROUTES.values()}
@@ -226,12 +226,12 @@ class MissionServerTest(unittest.TestCase):
         status, _ = self.post("/api/mission/start", {"token": token, "mission": demo_mission()})
         self.assertEqual(status, 400)
 
-    def test_start_never_moves_unarmed_robot(self):
+    def test_start_never_moves_simulated_robot(self):
         token = self.unlock()
         status, body = self.post("/api/mission/start", {"token": token, "confirm": True, "mission": demo_mission()})
-        self.assertEqual(status, 409)
-        armed = [c for c in body["checks"] if c["id"] == "armed"][0]
-        self.assertFalse(armed["ok"])
+        self.assertNotEqual(status, 200)
+        self.assertFalse(body["ok"])
+        self.assertNotIn("armed", [c["id"] for c in body.get("checks", [])])
 
     def _ready_robot(self):
         original, original_explore = kids.DemoRobot.status, kids.DemoRobot.explore_status
@@ -289,6 +289,18 @@ class MissionServerTest(unittest.TestCase):
         status, body = self.post("/api/explore/start", {"token": token, "duration_s": 300})
         self.assertEqual(status, 409)
         self.assertIn("simulado", body["error"])
+
+    def test_explore_with_user_map_name(self):
+        token = self.unlock()
+        self.assertEqual(kids.map_name_from_label("Salón 3 (planta baja)"), "Salon_3_planta_baja")
+        self.assertIsNone(kids.map_name_from_label("¡¡!!"))
+        self.assertEqual(kids.map_name_from_label("../../x"), "x")
+        bad = self.post("/api/explore/start", {"token": token, "duration_s": 300, "name": "¡¡!!"})
+        self.assertEqual(bad[0], 400)
+        status, body = self.post("/api/explore/start", {"token": token, "duration_s": 300, "name": "Salón 3"})
+        self.assertEqual(status, 409)   # nombre válido; el demo nunca mapea de verdad
+        self.assertIn("simulado", body["error"])
+        self.assertEqual(self.post("/api/map/save", {"token": token, "name": "///"})[0], 400)
 
     def test_stop_works_in_any_state(self):
         kids.KidsHandler.adult.lock_now()

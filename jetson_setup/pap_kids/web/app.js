@@ -1,9 +1,16 @@
 "use strict";
 
 // Lecturas en tiempo real; mover el robot (rutas, manejo) exige el PIN de un adulto.
-const POLL_STATUS_MS = 1000;
+// Cada lectura espera a que termine la anterior y tiene un tope corto: con una
+// Wi-Fi lenta, antes se encimaban peticiones de 20 s y el estado (LiDAR, batería)
+// llegaba con mucho retraso.
+const POLL_STATUS_MS = 700;
+const STATUS_TIMEOUT_MS = 2500;
 const POLL_MAP_MS = 1000;
+const POLL_MAP_IDLE_MS = 3000;   // mapa en pestañas que no lo muestran
+const MAP_TIMEOUT_MS = 4000;
 const POLL_CAMERA_MS = 1000;
+const STATUS_MISSES_OFFLINE = 3; // fallos seguidos antes de decir "sin conexión"
 const TRAIL_MAX = 400;
 const AREA_BAR_MAX_M2 = 60;
 
@@ -70,9 +77,11 @@ function batteryPercent(status) {
   return Math.max(0, Math.min(100, Math.round((status.battery_raw - empty) * 100 / (full - empty))));
 }
 
+let statusMisses = 0;
 async function pollStatus() {
   try {
-    const status = await api("/api/status");
+    const status = await api("/api/status", { timeoutMs: STATUS_TIMEOUT_MS });
+    statusMisses = 0;
     state.status = status;
     const conn = $("connection");
     conn.textContent = status.demo ? "Robot simulado (demo)"
@@ -83,6 +92,9 @@ async function pollStatus() {
     const front = status.front_clearance_m;
     $("front").textContent = front == null ? "-- cm" : Math.round(front * 100) + " cm";
   } catch (e) {
+    // Un tropiezo de la Wi-Fi no es perder al robot: se avisa tras varios seguidos.
+    statusMisses += 1;
+    if (statusMisses < STATUS_MISSES_OFFLINE) return;
     state.status = null;
     if (typeof onConnectionLost === "function") onConnectionLost();
     $("connection").textContent = "Sin conexión con el robot";
@@ -165,7 +177,7 @@ async function pollMap() {
 async function pollMapOnce() {
   let map;
   try {
-    map = await api("/api/map/live");
+    map = await api("/api/map/live", { timeoutMs: MAP_TIMEOUT_MS });
   } catch (e) {
     return;
   }
@@ -217,6 +229,7 @@ async function pollMapOnce() {
   };
   drawMap(off, map, bounds);
   if (typeof onDriveMapUpdated === "function") onDriveMapUpdated(off, map, bounds);
+  if (typeof onCreateMapUpdated === "function") onCreateMapUpdated(off, map, bounds);
   if (typeof onMissionMapUpdated === "function") onMissionMapUpdated();
   $("known-area").textContent = state.knownArea.toFixed(1) + " m²";
   $("known-bar").style.width = Math.min(100, state.knownArea * 100 / AREA_BAR_MAX_M2) + "%";
@@ -315,7 +328,7 @@ function celebrate() {
 
 async function pollExplore() {
   let info;
-  try { info = await api("/api/explore/status"); } catch (e) { return; }
+  try { info = await api("/api/explore/status", { timeoutMs: STATUS_TIMEOUT_MS }); } catch (e) { return; }
   state.missionTrace = (info.trace || []).map(([x, y]) => ({ x, y }));
   const card = $("mission");
   const last = info.last_result;
@@ -571,6 +584,8 @@ function renderConnection(link) {
 
 function setupConnectionPanel() {
   const panel = $("connect-panel");
+  // Una página https (robomesha.site) no puede llamar al robot por http en la red local.
+  if (location.protocol === "https:") $("connect-https").hidden = false;
   $("connect-open").addEventListener("click", () => {
     panel.hidden = !panel.hidden;
     $("connect-host").value = savedHost();
@@ -588,17 +603,30 @@ function setupConnectionPanel() {
 }
 
 // --- Arranque ---------------------------------------------------------------
+// Vuelve a llamar a fn cuando termina, nunca dos a la vez. Con la pestaña oculta descansa.
+function repeat(fn, delay) {
+  const tick = async () => {
+    try {
+      if (!document.hidden) await fn();
+    } finally {
+      setTimeout(tick, delay());
+    }
+  };
+  tick();
+}
+
+function mapShownNow() {
+  return ["tab-map", "tab-mission", "tab-maps", "tab-create"].some((id) => $(id) && $(id).classList.contains("active"));
+}
+
 async function init() {
   loadStars();
   robotLink.listeners.push(renderConnection);
   startAutoConnect();
   setupConnectionPanel();
-  pollStatus();
-  pollMap();
-  pollExplore();
-  setInterval(pollExplore, POLL_STATUS_MS * 2);
-  setInterval(pollStatus, POLL_STATUS_MS);
-  setInterval(pollMap, POLL_MAP_MS);
+  repeat(pollStatus, () => POLL_STATUS_MS);
+  repeat(pollExplore, () => POLL_STATUS_MS * 2);
+  repeat(pollMap, () => (mapShownNow() ? POLL_MAP_MS : POLL_MAP_IDLE_MS));
   setInterval(pollCamera, POLL_CAMERA_MS);
   document.querySelector('[data-tab="eyes"]').addEventListener("click", pollCamera);
 }

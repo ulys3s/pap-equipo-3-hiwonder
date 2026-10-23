@@ -520,7 +520,6 @@ function onConnectionLost() {
 
 // --- Robot real: requisitos y desbloqueo -------------------------------------------
 const REAL_CHECKS = [
-  ["armed", "Robot armado presencialmente"],
   ["adult", "App desbloqueada por un adulto"],
   ["confirm", "Adulto confirmó el inicio"],
   ["battery", "Batería por encima del límite"],
@@ -538,7 +537,6 @@ function renderRealChecks() {
   (mui.realChecks || []).forEach((c) => { server[c.id] = c.ok; });
   const adultOk = !!mui.adultToken && Date.now() < mui.adultExpires;
   const values = {
-    armed: server.armed ?? !!status.armed,
     adult: adultOk,
     confirm: $("adult-confirm").checked,
     battery: server.battery ?? (status.battery_raw != null && status.battery_raw >= (status.minimum_battery_mv || 10230)),
@@ -558,7 +556,7 @@ function renderRealChecks() {
     list.appendChild(li);
   });
   const left = Math.max(0, Math.round((mui.adultExpires - Date.now()) / 1000));
-  $("adult-status").textContent = adultOk ? "🔓 Desbloqueado por " + formatTime(left) + "." : "🔒 Bloqueado. El desbloqueo dura 5 minutos.";
+  $("adult-status").textContent = adultOk ? "🔓 Desbloqueado por " + formatTime(left) + "." : "🔒 Bloqueado. El desbloqueo dura 30 minutos.";
   if (!adultOk && mui.adultToken) { mui.adultToken = null; $("adult-confirm").checked = false; }
   $("real-start").disabled = mui.realBusy || mui.realActive || simRunning() || !REAL_CHECKS.every(([id]) => values[id]);
   $("real-stop").hidden = !mui.realActive;
