@@ -97,6 +97,46 @@ function cssColor(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
+// Mini RoboMeshA visto desde arriba: módulo hexagonal con su botón rojo y una
+// nariz que marca hacia dónde mira el robot.
+function drawMiniRobot(ctx, cx, cy, yaw, r, color) {
+  const hexagon = (radius) => {
+    ctx.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const a = Math.PI / 6 + k * Math.PI / 3;
+      if (k === 0) ctx.moveTo(radius * Math.cos(a), radius * Math.sin(a));
+      else ctx.lineTo(radius * Math.cos(a), radius * Math.sin(a));
+    }
+    ctx.closePath();
+  };
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(-yaw);
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = Math.max(2, r * 0.16);
+  ctx.fillStyle = color;
+  hexagon(r);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(r * 0.7, r * 0.6);
+  ctx.lineTo(r * 1.75, 0);
+  ctx.lineTo(r * 0.7, -r * 0.6);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
+  hexagon(r * 0.62);
+  ctx.fill();
+  ctx.fillStyle = "#e5383b";
+  ctx.lineWidth = Math.max(1.5, r * 0.08);
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.26, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
 function hexToRgb(hex) {
   const h = hex.replace("#", "");
   return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
@@ -247,26 +287,8 @@ function drawMap(off, map, bounds, canvas = mapCanvas, overlay = null) {
 
   if (map.robot) {
     const [cx, cy] = toCanvas(map.robot.x_m, map.robot.y_m);
-    const r = Math.max(10, 0.18 / map.resolution_m * scale);
-    mapCtx.save();
-    mapCtx.translate(cx, cy);
-    mapCtx.rotate(-map.robot.yaw_rad);
-    mapCtx.fillStyle = cssColor("--accent");
-    mapCtx.strokeStyle = "#ffffff";
-    mapCtx.lineWidth = 3;
-    mapCtx.beginPath();
-    mapCtx.moveTo(r * 1.3, 0);
-    mapCtx.lineTo(-r * 0.8, r * 0.85);
-    mapCtx.lineTo(-r * 0.4, 0);
-    mapCtx.lineTo(-r * 0.8, -r * 0.85);
-    mapCtx.closePath();
-    mapCtx.fill();
-    mapCtx.stroke();
-    mapCtx.restore();
-    mapCtx.font = Math.round(r * 1.6) + "px sans-serif";
-    mapCtx.textAlign = "center";
-    mapCtx.textBaseline = "middle";
-    mapCtx.fillText("🤖", cx, cy - r * 1.9);
+    const r = Math.max(11, 0.16 / map.resolution_m * scale);
+    drawMiniRobot(mapCtx, cx, cy, map.robot.yaw_rad, r, cssColor("--accent"));
   }
   if (overlay) overlay(mapCtx, toCanvas, scale / map.resolution_m);
 }
@@ -301,7 +323,7 @@ async function pollExplore() {
     card.className = "card mission active";
     $("mission-icon").textContent = "🚀";
     $("mission-title").textContent = "¡Explorando el lugar!";
-    $("mission-hint").textContent = "Mira cómo el mapa crece y la flecha avanza.";
+    $("mission-hint").textContent = "Mira cómo el mapa crece y el mini robot avanza.";
     $("mission-time").textContent = formatTime(info.elapsed_s);
     $("mission-distance").textContent = (info.travelled_m || 0).toFixed(1) + " m";
   } else if (last) {
@@ -535,7 +557,7 @@ $("guess-heading").addEventListener("click", (event) => {
     addStars(2);
     showResult("result-heading", "¡Sí! Mira a " + Math.round(yaw) + "°. +2 ⭐", "win");
   } else {
-    showResult("result-heading", "Casi: mira a " + Math.round(yaw) + "°. ¡Observa la flecha!", "");
+    showResult("result-heading", "Casi: mira a " + Math.round(yaw) + "°. ¡Observa hacia dónde apunta su nariz!", "");
   }
 });
 

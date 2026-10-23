@@ -99,5 +99,15 @@ si no responde usa un robot simulado y reintenta cada 15 s.
 
 En iPhone/iPad con el robot real, abre en Safari `http://<ip-del-robot>:8080`
 (por Tailscale: `http://100.114.207.127:8080`) y usa *Compartir → Agregar a
-inicio*: queda como app con su ícono. Una página HTTPS no puede consultar al
-robot por HTTP, así que la versión publicada en la web sólo muestra el demo.
+inicio*: queda como app a pantalla completa con su ícono (`icon-180.png`).
+En tablets Android, Chrome → ⋮ → *Instalar app* usa el manifest y los íconos
+PNG de 192 y 512 px. Una página HTTPS no puede consultar al robot por HTTP,
+así que la versión publicada en la web sólo muestra el demo.
+
+## Página web con la demo
+
+`site/index.html` es la página del proyecto: explica la app, enlaza a la demo
+(`app.html` = `dist/robot-explorador.html`) y dice cómo instalarla en iPad,
+iPhone y tablets. Se publica como Artifact con esos dos archivos más
+`app-icon.png` (`web/icon-512.png`); después de cambiar la app, corre
+`build_standalone.py` y vuelve a publicarla en el mismo enlace.

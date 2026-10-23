@@ -155,22 +155,7 @@ function strokePath(points, color, width, dash) {
 
 function drawArrow(x, y, yaw, color) {
   const [cx, cy] = rui.view.toCanvas(x, y);
-  const r = 15;
-  routeCtx.save();
-  routeCtx.translate(cx, cy);
-  routeCtx.rotate(-yaw);
-  routeCtx.fillStyle = color;
-  routeCtx.strokeStyle = "#ffffff";
-  routeCtx.lineWidth = 3;
-  routeCtx.beginPath();
-  routeCtx.moveTo(r * 1.3, 0);
-  routeCtx.lineTo(-r * 0.8, r * 0.85);
-  routeCtx.lineTo(-r * 0.4, 0);
-  routeCtx.lineTo(-r * 0.8, -r * 0.85);
-  routeCtx.closePath();
-  routeCtx.fill();
-  routeCtx.stroke();
-  routeCtx.restore();
+  drawMiniRobot(routeCtx, cx, cy, yaw, 13, color);
 }
 
 function currentPose() {
