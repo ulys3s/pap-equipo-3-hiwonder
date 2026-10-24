@@ -8,7 +8,51 @@ const DRIVE_SEND_MS = 150;
 const DRIVE_TURN_RPS = 0.5;
 const DRIVE_MAP_MS = 400;
 
-const dui = { cmd: null, timer: null, sending: false, blocked: null };
+const DRIVE_CAMERA_MS = 250;
+const dui = { cmd: null, timer: null, sending: false, blocked: null, mode: "camera", cameraBusy: false };
+
+// Dos formas de manejar: "camera" (sin mapa, se ve lo que ve el robot) y "map"
+// (con un mapa cargado y el robot ubicado, se ve el mapa en tiempo real).
+function savedDriveMode() {
+  try { return localStorage.getItem("pap-drive-mode") === "map" ? "map" : "camera"; } catch (e) { return "camera"; }
+}
+
+function setDriveMode(mode) {
+  dui.mode = mode;
+  try { localStorage.setItem("pap-drive-mode", mode); } catch (e) { /* sin almacenamiento */ }
+  document.querySelectorAll(".drive-mode").forEach((b) => {
+    const on = b.dataset.mode === mode;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-checked", on ? "true" : "false");
+  });
+  $("drive-camera-view").hidden = mode !== "camera";
+  $("drive-map-view").hidden = mode !== "map";
+  if (mode === "camera") pollDriveCamera(); else pollMap();
+  renderDrive();
+}
+
+function pollDriveCamera() {
+  if (dui.mode !== "camera" || !driveActive() || dui.cameraBusy || document.hidden) return;
+  dui.cameraBusy = true;
+  const next = new Image();
+  next.onload = () => {
+    $("drive-camera").src = next.src;
+    $("drive-camera-error").hidden = true;
+    dui.cameraBusy = false;
+  };
+  next.onerror = () => {
+    $("drive-camera-error").hidden = false;
+    dui.cameraBusy = false;
+  };
+  next.src = robotCameraUrl();
+}
+
+function setDriveSpeed(value) {
+  const v = Math.min(0.15, Math.max(0.05, +value));
+  $("drive-speed").value = v.toFixed(2);
+  $("drive-speed-label").textContent = Math.round(v * 100) + " cm/s";
+  document.querySelectorAll(".speed-preset").forEach((b) => b.classList.toggle("active", Math.abs(+b.dataset.speed - v) < 0.001));
+}
 
 function driveActive() {
   return $("tab-drive").classList.contains("active");
@@ -23,14 +67,19 @@ function driveFeedback(text, kind) {
 function driveChecks() {
   const s = state.status || {};
   return [
+    ...(dui.mode === "map" ? [["Mapa cargado y robot ubicado", driveMapReady()]] : []),
     ["LiDAR y batería listos", !!s.demo || (!!s.lidar_ready && s.battery_raw != null && s.battery_raw >= (s.minimum_battery_mv || 10230))],
     ["PIN de adulto", adultTokenValid()],
     ["Adulto confirmó", $("drive-confirm").checked],
   ];
 }
 
+function driveMapReady() {
+  return !!(state.map && state.map.robot);
+}
+
 function driveReady() {
-  return adultTokenValid() && $("drive-confirm").checked;
+  return adultTokenValid() && $("drive-confirm").checked && (dui.mode === "camera" || driveMapReady());
 }
 
 function renderDrive() {
@@ -48,9 +97,14 @@ function renderDrive() {
   chip.textContent = ready ? (dui.cmd ? "🚗 Manejando" : "🔓 Listo para manejar") : "🔒 Bloqueado";
   chip.className = "chip " + (ready ? "chip-ready" : "chip-locked");
   const mapChip = $("drive-map-chip");
-  mapChip.textContent = state.map && state.map.robot ? "🗺️ Con mapa + sensores" : "📡 Solo sensores (sin mapa)";
+  mapChip.textContent = dui.mode === "camera" ? "📷 Sin mapa: cámara + sensores"
+    : driveMapReady() ? "🗺️ Con mapa + sensores" : "🗺️ Falta cargar el mapa y ubicar al robot";
+  $("drive-map-empty").hidden = dui.mode !== "map" || driveMapReady();
   const s = state.status || {};
   const cm = (v) => (v == null ? "--" : Math.round(v * 100) + " cm");
+  const hud = $("drive-camera-hud");
+  hud.textContent = "⬆️ " + cm(s.front_clearance_m) + "  ·  ⬇️ " + cm(s.rear_clearance_m);
+  hud.classList.toggle("near", s.front_clearance_m != null && s.front_clearance_m < 0.45);
   $("drive-front").textContent = cm(s.front_clearance_m);
   $("drive-rear").textContent = cm(s.rear_clearance_m);
   $("drive-lidar").textContent = s.lidar_ready || s.demo ? "✅ Leyendo" : "❌ Apagado";
@@ -140,9 +194,12 @@ window.addEventListener("blur", releaseDrive);
 document.addEventListener("visibilitychange", () => { if (document.hidden) releaseDrive(); });
 document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => { if (!driveActive()) releaseDrive(); }));
 
-$("drive-speed").addEventListener("input", () => {
-  $("drive-speed-label").textContent = Math.round(+$("drive-speed").value * 100) + " cm/s";
-});
+$("drive-speed").addEventListener("input", () => setDriveSpeed($("drive-speed").value));
+document.querySelectorAll(".speed-preset").forEach((b) => b.addEventListener("click", () => setDriveSpeed(b.dataset.speed)));
+document.querySelectorAll(".drive-mode").forEach((b) => b.addEventListener("click", () => {
+  releaseDrive();
+  setDriveMode(b.dataset.mode);
+}));
 $("drive-confirm").addEventListener("change", () => { if (!$("drive-confirm").checked) releaseDrive(); renderDrive(); });
 
 $("drive-unlock").addEventListener("click", async () => {
@@ -163,7 +220,7 @@ $("drive-unlock").addEventListener("click", async () => {
 
 // Mapa en tiempo real: mismo dibujo que Recorrido, más el punto donde no puede pasar.
 function onDriveMapUpdated(off, map, bounds) {
-  if (!driveActive()) return;
+  if (!driveActive() || dui.mode !== "map") return;
   drawMap(off, map, bounds, $("drive-map"), (ctx, toCanvas, pxPerMeter) => {
     if (!dui.blocked || !map.robot || !dui.blocked.linear) return;
     const sign = dui.blocked.linear > 0 ? 1 : -1;
@@ -179,6 +236,9 @@ function onDriveMapUpdated(off, map, bounds) {
   });
 }
 
-setInterval(() => { if (driveActive()) pollMap(); }, DRIVE_MAP_MS);
+setInterval(() => { if (driveActive() && dui.mode === "map") pollMap(); }, DRIVE_MAP_MS);
+setInterval(pollDriveCamera, DRIVE_CAMERA_MS);
+document.querySelector('[data-tab="drive"]').addEventListener("click", () => setTimeout(() => setDriveMode(dui.mode), 0));
 setInterval(() => { if (driveActive()) renderDrive(); }, 500);
-renderDrive();
+setDriveSpeed($("drive-speed").value);
+setDriveMode(savedDriveMode());

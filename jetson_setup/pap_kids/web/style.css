@@ -463,3 +463,22 @@ details.card label.toggle { display: flex; }
 .hint.warn-text { color: var(--warn); }
 #tab-create .speed-pick { display: flex; flex-wrap: wrap; margin: 8px 0; }
 #tab-create .speed-pick input[type="text"] { flex: 1 1 180px; }
+
+/* Manejar: modo cámara o mapa, y velocidad */
+.drive-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+.drive-mode, .speed-preset {
+  font: inherit; font-weight: 700; min-height: 44px; border-radius: 12px; cursor: pointer;
+  border: 2px solid var(--line); background: var(--card); color: var(--ink);
+}
+.drive-mode.active, .speed-preset.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.drive-camera { position: relative; }
+#drive-camera { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; background: var(--accent-soft); display: block; }
+.drive-hud {
+  position: absolute; left: 10px; bottom: 10px; padding: 4px 10px; border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6); color: #fff; font-weight: 700; font-size: 0.95rem;
+}
+.drive-hud.near { background: var(--stop); }
+.drive-speed { margin-top: 8px; }
+.speed-presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
+#drive-speed { width: 100%; accent-color: var(--accent); height: 28px; }
+.speed-scale { display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--muted); }

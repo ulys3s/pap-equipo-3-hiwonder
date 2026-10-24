@@ -418,17 +418,29 @@
       </div>
       <div class="mission-layout">
         <div class="card mission-map-card">
-          <canvas id="drive-map" width="600" height="600" aria-label="Mapa en tiempo real mientras manejas"></canvas>
-          <p id="drive-feedback" class="feedback" role="status"></p>
-          <div class="map-key">
-            <span><i class="key-real"></i> Por donde va el carrito</span>
-            <span><i class="key-blocked"></i> No puede pasar</span>
+          <div class="drive-modes" role="radiogroup" aria-label="Cómo manejar">
+            <button type="button" class="drive-mode active" data-mode="camera" role="radio" aria-checked="true">📷 Sin mapa (cámara)</button>
+            <button type="button" class="drive-mode" data-mode="map" role="radio" aria-checked="false">🗺️ Con mapa</button>
           </div>
+          <div id="drive-camera-view" class="drive-camera">
+            <img id="drive-camera" alt="Lo que ve la cámara del robot ahora">
+            <span id="drive-camera-hud" class="drive-hud">Frente -- cm</span>
+            <p id="drive-camera-error" class="empty" hidden>📷 La cámara no responde.</p>
+          </div>
+          <div id="drive-map-view" hidden>
+            <canvas id="drive-map" width="600" height="600" aria-label="Mapa en tiempo real mientras manejas"></canvas>
+            <p id="drive-map-empty" class="empty" hidden>Carga un mapa en 🗂️ Mapas y ubica al robot en 🛣️ Rutas para manejar con mapa.</p>
+            <div class="map-key">
+              <span><i class="key-real"></i> Por donde va el carrito</span>
+              <span><i class="key-blocked"></i> No puede pasar</span>
+            </div>
+          </div>
+          <p id="drive-feedback" class="feedback" role="status"></p>
         </div>
         <div class="side">
           <div class="card">
             <h2>Manejo manual</h2>
-            <p class="hint">Mantén presionada una flecha (o usa las flechas del teclado). Al soltarla, el robot se detiene. <strong>No necesita mapa:</strong> el LiDAR vigila todo el tiempo y frena si algo está a menos de 30 cm. Si hay un mapa cargado, además evita sus paredes.</p>
+            <p class="hint">Mantén presionada una flecha (o usa las flechas del teclado). Al soltarla, el robot se detiene. Arriba elige <strong>Sin mapa</strong> (ves la cámara del robot) o <strong>Con mapa</strong> (ves el mapa en tiempo real). En los dos el LiDAR vigila todo el tiempo y frena si algo está a menos de 30 cm.</p>
             <div class="mission-stats four">
               <div><span class="mini-label">LiDAR</span><span class="mini" id="drive-lidar">--</span></div>
               <div><span class="mini-label">Libre al frente</span><span class="mini" id="drive-front">-- cm</span></div>
@@ -446,10 +458,19 @@
               <button class="drive-btn" type="button" data-linear="-1" data-angular="0" aria-label="Retroceder">⬇️</button>
               <span></span>
             </div>
-            <label class="toggle">Velocidad
-              <input id="drive-speed" type="range" min="0.05" max="0.15" step="0.01" value="0.10">
-              <span id="drive-speed-label">10 cm/s</span>
-            </label>
+            <div class="drive-speed">
+              <div class="row-between">
+                <span class="mini-label">Velocidad</span>
+                <strong id="drive-speed-label">10 cm/s</strong>
+              </div>
+              <div class="speed-presets" role="group" aria-label="Velocidad">
+                <button type="button" class="speed-preset" data-speed="0.05">🐢 Lento</button>
+                <button type="button" class="speed-preset active" data-speed="0.10">🚶 Normal</button>
+                <button type="button" class="speed-preset" data-speed="0.15">🐇 Rápido</button>
+              </div>
+              <input id="drive-speed" type="range" min="0.05" max="0.15" step="0.01" value="0.10" aria-label="Velocidad fina">
+              <div class="speed-scale"><span>5</span><span>10</span><span>15 cm/s</span></div>
+            </div>
           </div>
           <div class="card real-panel">
             <ul class="checks" id="drive-checks"></ul>
