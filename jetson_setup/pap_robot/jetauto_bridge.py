@@ -77,6 +77,7 @@ DRIVE_MAX_LINEAR_MPS = 0.15
 DRIVE_MAX_ANGULAR_RPS = 0.60
 DRIVE_COMMAND_TTL_S = 0.45      # sin una orden nueva en este tiempo, el robot se detiene
 DRIVE_PERIOD_S = 0.08
+NAV_MODE_WAIT_S = 75.0           # la app espera esto y luego sigue consultando /nav/status
 MAP_PREVIEW_MAX_PX = 1200
 EXPLORE_MIN_SECONDS = 60
 EXPLORE_MAX_SECONDS = 900
@@ -722,7 +723,7 @@ class JetAutoBridge(Node):
 
     # --- Conducción manual ----------------------------------------------------------
     def _drive_block(self, linear, angular):
-        """Motivo para no obedecer la orden manual, o None. Combina LiDAR y mapa."""
+        """Motivo para no obedecer la orden manual, o None. LiDAR siempre; mapa si lo hay."""
         if abs(linear) >= 0.005:
             clearance = self._nearest(1 if linear > 0 else -1)
             if clearance is None:
@@ -733,12 +734,15 @@ class JetAutoBridge(Node):
             clearance = self._minimum_clearance()
             if clearance is None or clearance < TURN_HARD_STOP_M:
                 return "No hay espacio para girar"
+        # Sin mapa (o sin saber dónde está) se maneja sólo con el LiDAR: control
+        # remoto en cualquier lugar, frenando ante obstáculos. Con un mapa y el
+        # robot ubicado, además no avanza hacia paredes del mapa.
         with self.state_lock:
             msg = self.map_msg
             fresh = self._map_fresh(10.0)
             cached_msg, grid = self.drive_grid
         if msg is None or not fresh:
-            return "No hay un mapa cargado"
+            return None
         if cached_msg is not msg:
             grid = nav.Grid.from_msg(msg)
             with self.state_lock:
@@ -746,7 +750,7 @@ class JetAutoBridge(Node):
         try:
             x, y, yaw = self._map_pose()
         except RuntimeError:
-            return "El robot no está ubicado en el mapa"
+            return None
         # Mientras se mapea con SLAM lo desconocido es justo lo que se explora;
         # con un mapa guardado sólo se puede ir por espacio libre conocido.
         return nav.drive_block(grid, x, y, yaw, linear, allow_unknown=not self.static_map)
@@ -1243,7 +1247,8 @@ class JetAutoBridge(Node):
             "resolution": float(msg.info.resolution),
         }
 
-    def explore_slam(self, duration_s=EXPLORE_DEFAULT_SECONDS, max_distance_m=EXPLORE_DEFAULT_DISTANCE_M, fresh=False):
+    def explore_slam(self, duration_s=EXPLORE_DEFAULT_SECONDS, max_distance_m=EXPLORE_DEFAULT_DISTANCE_M, fresh=False,
+                     name=None):
         """Explore reachable occupancy-grid frontiers with live LiDAR protection.
 
         fresh=True borra el mapa SLAM en memoria para empezar un espacio nuevo.
@@ -1446,7 +1451,7 @@ class JetAutoBridge(Node):
         # Give SLAM time to incorporate the last scan before writing artifacts.
         time.sleep(1.5)
         try:
-            saved = self.save_map()
+            saved = self.save_map(name)
         finally:
             with self.state_lock:
                 self.exploration_active = False
@@ -1473,7 +1478,7 @@ class JetAutoBridge(Node):
             self.exploration_last_result = {
                 key: saved.get(key) for key in (
                     "duration_s", "travelled_m", "coverage_complete", "interrupted",
-                    "finish_reason", "known_percent", "archive",
+                    "finish_reason", "known_percent", "archive", "map_name",
                 )
             }
         return saved
@@ -1557,7 +1562,9 @@ class JetAutoBridge(Node):
         with self.state_lock:
             self.map_msg = None
             self.map_time = 0.0
-        deadline = time.monotonic() + 40.0
+        # En la Jetson el relanzamiento de SLAM/AMCL puede tardar más de 40 s; antes
+        # eso se reportaba como error aunque el mapa sí terminaba de cargarse.
+        deadline = time.monotonic() + NAV_MODE_WAIT_S
         while time.monotonic() < deadline:
             with self.state_lock:
                 ready = self.map_msg is not None
@@ -1571,7 +1578,9 @@ class JetAutoBridge(Node):
                         self.get_logger().warning("No se pudo pasar la pose de SLAM a AMCL: %s" % exc)
                 return status
             time.sleep(0.25)
-        raise RuntimeError("El mapa no se publicó después de cambiar de modo")
+        status = self.nav_status()
+        status["pending"] = True
+        return status
 
     def set_initial_pose(self, x, y, yaw):
         if nav.read_mode(NAV_MODE_FILE)["mode"] != "localization":
@@ -1878,7 +1887,8 @@ class JetAutoBridge(Node):
             time.sleep(0.2)
         return None
 
-    def explore_start(self, duration_s=EXPLORE_DEFAULT_SECONDS, max_distance_m=EXPLORE_DEFAULT_DISTANCE_M, fresh=True):
+    def explore_start(self, duration_s=EXPLORE_DEFAULT_SECONDS, max_distance_m=EXPLORE_DEFAULT_DISTANCE_M, fresh=True,
+                      name=None):
         """Arranca el mapeo autónomo en segundo plano y responde en cuanto empieza.
 
         /explore/slam bloquea hasta terminar (hasta 15 min); la app necesita una
@@ -1892,7 +1902,7 @@ class JetAutoBridge(Node):
 
         def worker():
             try:
-                outcome["result"] = self.explore_slam(duration_s, max_distance_m, fresh)
+                outcome["result"] = self.explore_slam(duration_s, max_distance_m, fresh, name)
             except Exception as exc:
                 outcome["error"] = str(exc)
                 with self.state_lock:
@@ -2001,7 +2011,9 @@ class JetAutoBridge(Node):
             points.tofile(stream)
         return int(points.shape[0])
 
-    def save_map(self):
+    def save_map(self, name=None):
+        """Guarda el mapa SLAM actual. Con nombre (ya saneado por la app) usa ese
+        nombre; si ya existe uno igual, agrega _2, _3… en vez de sobrescribirlo."""
         with self.state_lock:
             msg = self.map_msg
             fresh = self._map_fresh(10.0)
@@ -2011,9 +2023,16 @@ class JetAutoBridge(Node):
         if msg is None or not fresh:
             raise RuntimeError("SLAM no ha publicado un mapa reciente")
 
-        timestamp = artifact_timestamp(MAP_DIRECTORY, "mapa_", ".yaml")
-        stem = os.path.join(MAP_DIRECTORY, "mapa_" + timestamp)
-        self.last_saved_map = "mapa_" + timestamp
+        if name is not None and not (nav.map_name_ok(name) and not name.startswith(".")):
+            raise ValueError("Nombre de mapa inválido")
+        if name:
+            map_name, n = name, 2
+            while os.path.exists(os.path.join(MAP_DIRECTORY, map_name + ".yaml")):
+                map_name, n = "%s_%d" % (name, n), n + 1
+        else:
+            map_name = "mapa_" + artifact_timestamp(MAP_DIRECTORY, "mapa_", ".yaml")
+        stem = os.path.join(MAP_DIRECTORY, map_name)
+        self.last_saved_map = map_name
         values = np.asarray(msg.data, dtype=np.int16).reshape(msg.info.height, msg.info.width)
         image = np.full(values.shape, 205, dtype=np.uint8)
         image[(values >= 0) & (values < 25)] = 254
@@ -2135,6 +2154,7 @@ class JetAutoBridge(Node):
             "raw_png": raw_png,
             "pgm": stem + ".pgm",
             "yaml": stem + ".yaml",
+            "map_name": map_name,
             "archive": archive,
             "ply": ply_path,
             "point_count_3d": point_count,
@@ -2240,7 +2260,7 @@ class ApiHandler(BaseHTTPRequestHandler):
             elif self.path == "/drive":
                 result = BRIDGE.drive(body["linear_mps"], body["angular_rps"])
             elif self.path == "/map/save":
-                result = BRIDGE.save_map()
+                result = BRIDGE.save_map(body.get("name"))
             elif self.path == "/inspect/local":
                 result = BRIDGE.inspect_local()
             elif self.path == "/explore/slam":
@@ -2265,6 +2285,7 @@ class ApiHandler(BaseHTTPRequestHandler):
                     body.get("duration_s", EXPLORE_DEFAULT_SECONDS),
                     body.get("max_distance_m", EXPLORE_DEFAULT_DISTANCE_M),
                     bool(body.get("fresh", True)),
+                    body.get("name"),
                 )
             elif self.path == "/search/local":
                 result = BRIDGE.search_local(body["target"])

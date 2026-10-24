@@ -71,7 +71,7 @@ servidor no tiene ninguna ruta hacia `/move`, `/turn`, `/arm` ni
 - PIN de adulto: `PAP_KIDS_ADULT_PIN` o `/etc/pap-kids/adult-pin` (≥4 dígitos).
   Sin PIN configurado el desbloqueo queda deshabilitado. En `--demo` y en el
   HTML empaquetado el PIN de práctica es `1234`.
-- Token aleatorio de 5 minutos; 5 intentos fallidos bloquean 60 s.
+- Token aleatorio de 30 minutos; 5 intentos fallidos bloquean 60 s.
 - Inicio exige `confirm: true` explícito del adulto.
 - Botones con bloqueo contra doble pulsación; el servidor rechaza solicitudes
   simultáneas de inicio.

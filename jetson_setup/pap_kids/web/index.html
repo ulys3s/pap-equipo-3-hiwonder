@@ -36,16 +36,18 @@
     <form id="connect-form">
       <label for="connect-host">Dirección del robot</label>
       <div class="connect-row">
-        <input id="connect-host" type="text" inputmode="url" autocomplete="off" placeholder="10.42.0.2">
+        <input id="connect-host" type="text" inputmode="url" autocomplete="off" placeholder="192.168.149.1">
         <button class="primary" type="submit">Conectar</button>
       </div>
-      <p class="hint">Se conecta solo por Ethernet (10.42.0.2) o Tailscale. Escribe otra IP si el robot está en otra red.</p>
+      <p class="hint">Lo más fácil: conecta el celular a la Wi-Fi del robot <strong>HW-25012479</strong> y abre <strong>http://192.168.149.1:8080</strong>. También se conecta solo por Ethernet (10.42.0.2) o Tailscale.</p>
+      <p class="hint warn-text" id="connect-https" hidden>⚠️ Abriste la app desde internet (https). El navegador no deja que una página de internet hable con el robot en tu red, así que aquí sólo funciona el modo demo. Para manejar el robot abre <strong>http://192.168.149.1:8080</strong> estando en su Wi-Fi.</p>
       <p class="hint" id="connect-result" role="status"></p>
     </form>
   </section>
 
   <nav class="tabs" role="tablist">
     <button role="tab" class="tab active" data-tab="map">🗺️ Recorrido</button>
+    <button role="tab" class="tab" data-tab="create">🛰️ Crear mapa</button>
     <button role="tab" class="tab" data-tab="maps">🗂️ Mapas</button>
     <button role="tab" class="tab" data-tab="mission">🧭 Mi misión</button>
     <button role="tab" class="tab" data-tab="routes">🛣️ Rutas</button>
@@ -95,6 +97,62 @@
               <li><span class="swatch trail"></span> Camino del robot</li>
               <li><span class="swatch grid"></span> Cada cuadro mide 1 metro</li>
             </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-create" class="panel">
+      <div class="mission-bar">
+        <span id="create-chip" class="chip chip-edit">💤 Listo para mapear</span>
+      </div>
+      <div class="mission-layout">
+        <div class="card mission-map-card">
+          <div class="row-between">
+            <h2>Mapa en vivo</h2>
+            <span class="hint" id="create-info"></span>
+          </div>
+          <canvas id="create-map" width="600" height="600" aria-label="Mapa que se está dibujando"></canvas>
+          <p id="create-feedback" class="feedback" role="status"></p>
+          <div class="mission-stats four">
+            <div><span class="mini-label">Tiempo</span><span class="mini" id="create-time">0:00</span></div>
+            <div><span class="mini-label">Recorrido</span><span class="mini" id="create-distance">0.0 m</span></div>
+            <div><span class="mini-label">Conocido</span><span class="mini" id="create-area">0 m²</span></div>
+            <div><span class="mini-label">Límite</span><span class="mini" id="create-limit">5:00</span></div>
+          </div>
+        </div>
+        <div class="side">
+          <div class="card">
+            <h2>Crear un mapa de este lugar</h2>
+            <p class="hint">Pon al robot en el espacio, escribe un nombre y pulsa el botón. El robot explora solo con el LiDAR (SLAM automático), esquiva lo que encuentre y, al terminar, <strong>guarda el mapa con tu nombre</strong> en Mapas.</p>
+            <label class="speed-pick" for="create-name">Nombre del mapa
+              <input id="create-name" type="text" maxlength="40" autocomplete="off" placeholder="Ej. Salón 3">
+            </label>
+            <label class="speed-pick">Tiempo máximo
+              <select id="create-duration">
+                <option value="120">2 min</option>
+                <option value="300" selected>5 min</option>
+                <option value="600">10 min</option>
+              </select>
+            </label>
+            <div class="button-row">
+              <button id="create-start" class="primary" type="button">🛰️ Crear mapa automático</button>
+              <button id="create-stop" class="danger" type="button" hidden>✋ Detener y guardar</button>
+            </div>
+            <div class="button-row" id="create-done" hidden>
+              <button id="create-use" class="secondary" type="button">📥 Usar este mapa en el robot</button>
+            </div>
+          </div>
+          <div class="card real-panel">
+            <div class="adult">
+              <label for="create-pin">PIN de adulto</label>
+              <div class="connect-row">
+                <input id="create-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="••••">
+                <button id="create-unlock" class="secondary" type="button">Desbloquear</button>
+              </div>
+              <p class="hint" id="create-adult-status">🔒 Bloqueado. El desbloqueo dura 30 minutos.</p>
+              <label class="toggle"><input id="create-confirm" type="checkbox"> Soy un adulto, el área está despejada y estoy junto al interruptor</label>
+            </div>
           </div>
         </div>
       </div>
@@ -232,7 +290,7 @@
                 <input id="adult-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="••••">
                 <button id="adult-unlock" class="secondary" type="button">Desbloquear</button>
               </div>
-              <p class="hint" id="adult-status">Bloqueado. El desbloqueo dura 5 minutos.</p>
+              <p class="hint" id="adult-status">Bloqueado. El desbloqueo dura 30 minutos.</p>
               <label class="toggle"><input id="adult-confirm" type="checkbox"> Soy un adulto, el área está despejada y estoy junto al interruptor</label>
             </div>
             <div class="button-row">
@@ -356,21 +414,39 @@
     <section id="tab-drive" class="panel">
       <div class="mission-bar">
         <span id="drive-chip" class="chip chip-locked">🔒 Bloqueado</span>
-        <span id="drive-map-chip" class="chip chip-edit">🗺️ Sin mapa</span>
+        <span id="drive-map-chip" class="chip chip-edit">📡 Solo sensores (sin mapa)</span>
       </div>
       <div class="mission-layout">
         <div class="card mission-map-card">
-          <canvas id="drive-map" width="600" height="600" aria-label="Mapa en tiempo real mientras manejas"></canvas>
-          <p id="drive-feedback" class="feedback" role="status"></p>
-          <div class="map-key">
-            <span><i class="key-real"></i> Por donde va el carrito</span>
-            <span><i class="key-blocked"></i> No puede pasar</span>
+          <div class="drive-modes" role="radiogroup" aria-label="Cómo manejar">
+            <button type="button" class="drive-mode active" data-mode="camera" role="radio" aria-checked="true">📷 Sin mapa (cámara)</button>
+            <button type="button" class="drive-mode" data-mode="map" role="radio" aria-checked="false">🗺️ Con mapa</button>
           </div>
+          <div id="drive-camera-view" class="drive-camera">
+            <img id="drive-camera" alt="Lo que ve la cámara del robot ahora">
+            <span id="drive-camera-hud" class="drive-hud">Frente -- cm</span>
+            <p id="drive-camera-error" class="empty" hidden>📷 La cámara no responde.</p>
+          </div>
+          <div id="drive-map-view" hidden>
+            <canvas id="drive-map" width="600" height="600" aria-label="Mapa en tiempo real mientras manejas"></canvas>
+            <p id="drive-map-empty" class="empty" hidden>Carga un mapa en 🗂️ Mapas y ubica al robot en 🛣️ Rutas para manejar con mapa.</p>
+            <div class="map-key">
+              <span><i class="key-real"></i> Por donde va el carrito</span>
+              <span><i class="key-blocked"></i> No puede pasar</span>
+            </div>
+          </div>
+          <p id="drive-feedback" class="feedback" role="status"></p>
         </div>
         <div class="side">
           <div class="card">
             <h2>Manejo manual</h2>
-            <p class="hint">Mantén presionada una flecha (o usa las flechas del teclado). Al soltarla, el robot se detiene. No avanza hacia paredes ni hacia zonas que el mapa guardado no conoce.</p>
+            <p class="hint">Mantén presionada una flecha (o usa las flechas del teclado). Al soltarla, el robot se detiene. Arriba elige <strong>Sin mapa</strong> (ves la cámara del robot) o <strong>Con mapa</strong> (ves el mapa en tiempo real). En los dos el LiDAR vigila todo el tiempo y frena si algo está a menos de 30 cm.</p>
+            <div class="mission-stats four">
+              <div><span class="mini-label">LiDAR</span><span class="mini" id="drive-lidar">--</span></div>
+              <div><span class="mini-label">Libre al frente</span><span class="mini" id="drive-front">-- cm</span></div>
+              <div><span class="mini-label">Libre atrás</span><span class="mini" id="drive-rear">-- cm</span></div>
+              <div><span class="mini-label">Freno</span><span class="mini">30 cm</span></div>
+            </div>
             <div class="dpad" id="dpad">
               <span></span>
               <button class="drive-btn" type="button" data-linear="1" data-angular="0" aria-label="Avanzar">⬆️</button>
@@ -382,10 +458,19 @@
               <button class="drive-btn" type="button" data-linear="-1" data-angular="0" aria-label="Retroceder">⬇️</button>
               <span></span>
             </div>
-            <label class="toggle">Velocidad
-              <input id="drive-speed" type="range" min="0.05" max="0.15" step="0.01" value="0.10">
-              <span id="drive-speed-label">10 cm/s</span>
-            </label>
+            <div class="drive-speed">
+              <div class="row-between">
+                <span class="mini-label">Velocidad</span>
+                <strong id="drive-speed-label">10 cm/s</strong>
+              </div>
+              <div class="speed-presets" role="group" aria-label="Velocidad">
+                <button type="button" class="speed-preset" data-speed="0.05">🐢 Lento</button>
+                <button type="button" class="speed-preset active" data-speed="0.10">🚶 Normal</button>
+                <button type="button" class="speed-preset" data-speed="0.15">🐇 Rápido</button>
+              </div>
+              <input id="drive-speed" type="range" min="0.05" max="0.15" step="0.01" value="0.10" aria-label="Velocidad fina">
+              <div class="speed-scale"><span>5</span><span>10</span><span>15 cm/s</span></div>
+            </div>
           </div>
           <div class="card real-panel">
             <ul class="checks" id="drive-checks"></ul>
@@ -531,5 +616,6 @@
   <script src="routes-ui.js"></script>
   <script src="maps-ui.js"></script>
   <script src="drive-ui.js"></script>
+  <script src="create-map-ui.js"></script>
 </body>
 </html>

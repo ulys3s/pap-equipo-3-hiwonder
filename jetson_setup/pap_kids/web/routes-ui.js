@@ -37,6 +37,31 @@ function adultTokenValid() {
   return !!mui.adultToken && Date.now() < mui.adultExpires;
 }
 
+// Cambiar de mapa relanza SLAM/AMCL en la Jetson y a veces tarda más de un minuto.
+// Si la respuesta llega como "pending" (o se corta la espera), se sigue preguntando
+// por el estado en vez de mostrar un error falso.
+const NAV_MODE_TIMEOUT_MS = 100000;
+const NAV_READY_WAIT_MS = 90000;
+
+async function setNavMode(mode, map, onWait) {
+  const body = JSON.stringify({ token: mui.adultToken, mode, map: map || undefined });
+  let nav = null;
+  try {
+    nav = await api("/api/nav/mode", { method: "POST", timeoutMs: NAV_MODE_TIMEOUT_MS,
+      headers: { "Content-Type": "application/json" }, body });
+  } catch (e) {
+    if (!/tardó demasiado/.test(e.message)) throw e;
+  }
+  const deadline = Date.now() + NAV_READY_WAIT_MS;
+  while (!nav || nav.pending || !nav.map_ready || (map && nav.map !== map)) {
+    if (Date.now() > deadline) throw new Error("El robot sigue cargando el mapa. Espera un momento y vuelve a intentar.");
+    if (onWait) onWait();
+    await new Promise((r) => setTimeout(r, 2000));
+    try { nav = await api("/api/nav/status", { timeoutMs: 4000 }); } catch (e) { nav = null; }
+  }
+  return nav;
+}
+
 async function postJson(path, body) {
   return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 }
@@ -361,14 +386,14 @@ async function adultAction(label, fn) {
 
 $("nav-load").addEventListener("click", () => adultAction("Cargar el mapa", async () => {
   routeFeedback("Cargando el mapa en el robot… (puede tardar unos segundos)");
-  rui.nav = await api("/api/nav/mode", { method: "POST", timeoutMs: 70000, headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: mui.adultToken, mode: "localization", map: rui.selected }) });
+  rui.nav = await setNavMode("localization", rui.selected,
+    () => routeFeedback("⏳ El robot sigue cargando el mapa… (puede tardar hasta un minuto)"));
   routeFeedback("✅ Mapa cargado. Ahora usa “Ubicar robot”.", "good");
   setTool("place");
 }));
 
 $("nav-slam").addEventListener("click", () => adultAction("Volver a mapear", async () => {
-  rui.nav = await postJson("/api/nav/mode", { token: mui.adultToken, mode: "slam" });
+  rui.nav = await setNavMode("slam", null, () => routeFeedback("⏳ Volviendo a mapear…"));
   routeFeedback("El robot volvió a mapear con SLAM.");
 }));
 
@@ -447,7 +472,7 @@ $("route-unlock").addEventListener("click", async () => {
     const result = await postJson("/api/adult/unlock", { pin: $("route-pin").value });
     mui.adultToken = result.token;
     mui.adultExpires = Date.now() + result.expires_in_s * 1000;
-    routeFeedback("🔓 Adulto verificado por 5 minutos.", "good");
+    routeFeedback("🔓 Adulto verificado por 30 minutos.", "good");
   } catch (e) {
     routeFeedback("🔒 " + e.message, "bad");
   } finally {
@@ -505,7 +530,6 @@ function routeChecks() {
     ["Robot ubicado en el mapa", !!(nav.localized && nav.map === rui.selected)],
     ["Ruta válida", rui.route.length > 1 && !rui.problem],
     ["La ruta empieza en el robot (≤ 60 cm)", nearStart],
-    [status.demo ? "Robot armado (simulado en demo)" : "Robot armado presencialmente", !!status.armed || !!status.demo],
     ["LiDAR y batería listos", !!status.lidar_ready && status.battery_raw != null && status.battery_raw >= (status.minimum_battery_mv || 10230)],
     ["PIN de adulto", adultTokenValid()],
     ["Adulto confirmó", $("route-confirm").checked],
@@ -614,7 +638,7 @@ function renderRoutes() {
   });
   $("route-run").disabled = !editable || !checks.every(([, ok]) => ok);
   const left = Math.max(0, Math.round((mui.adultExpires - Date.now()) / 1000));
-  $("route-adult-status").textContent = adultTokenValid() ? "🔓 Desbloqueado por " + formatTime(left) + "." : "🔒 Bloqueado. El desbloqueo dura 5 minutos.";
+  $("route-adult-status").textContent = adultTokenValid() ? "🔓 Desbloqueado por " + formatTime(left) + "." : "🔒 Bloqueado. El desbloqueo dura 30 minutos.";
   if ($("tab-routes").classList.contains("active")) drawRoutes();
 }
 

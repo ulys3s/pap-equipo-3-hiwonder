@@ -82,6 +82,9 @@ def list_maps(directory):
             "modified": int(os.path.getmtime(path)),
             "has_default_route": False,
         })
+    # Por fecha y no por nombre: los mapas con nombre del usuario ("Salon_3") se
+    # mezclan con los automáticos ("mapa_2026…").
+    maps.sort(key=lambda m: (m["modified"], m["name"]), reverse=True)
     return maps
 
 

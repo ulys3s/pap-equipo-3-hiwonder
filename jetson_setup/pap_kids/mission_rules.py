@@ -272,7 +272,7 @@ def decode_gray_png(data):
 class AdultGate:
     """PIN de adulto con token que caduca y bloqueo tras intentos fallidos."""
 
-    def __init__(self, pin, ttl_s=300, max_failures=5, lockout_s=60, clock=time.monotonic):
+    def __init__(self, pin, ttl_s=1800, max_failures=5, lockout_s=60, clock=time.monotonic):
         self.pin = pin if pin and len(pin) >= 4 and pin.isdigit() else None
         self.ttl_s = ttl_s
         self.max_failures = max_failures
