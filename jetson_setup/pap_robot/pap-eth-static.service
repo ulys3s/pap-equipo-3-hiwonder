@@ -1,0 +1,13 @@
+[Unit]
+Description=PAP: IP fija de eth0 para la Mac (wifi.py borra los perfiles al arrancar)
+After=NetworkManager.service wifi.service
+Wants=NetworkManager.service
+
+[Service]
+Type=oneshot
+# Da tiempo a que wifi.py termine de borrar y recrear sus perfiles.
+ExecStartPre=/bin/sleep 30
+ExecStart=/opt/pap-robot/pap-eth-static.sh
+
+[Install]
+WantedBy=multi-user.target

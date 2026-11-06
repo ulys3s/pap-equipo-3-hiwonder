@@ -14,7 +14,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-for name in ("cv2", "rclpy", "rclpy.duration", "rclpy.executors", "rclpy.node", "rclpy.qos", "rclpy.time",
+for name in ("cv2", "rclpy", "rclpy.duration", "rclpy.executors", "rclpy.node", "rclpy.qos", "rclpy.time", "rclpy.serialization",
              "geometry_msgs", "geometry_msgs.msg", "interfaces", "interfaces.msg", "nav_msgs", "nav_msgs.msg",
              "sensor_msgs", "sensor_msgs.msg", "sensor_msgs_py", "std_msgs", "std_msgs.msg",
              "std_srvs", "std_srvs.srv", "tf2_ros"):
@@ -121,20 +121,45 @@ class RampTest(unittest.TestCase):
 
 
 class CameraThrottleTest(unittest.TestCase):
-    def test_no_procesa_cuadros_de_mas(self):
+    def test_no_convierte_cuadros_de_mas(self):
+        robot = FakeRobot.__new__(FakeRobot)
+        robot.rgb_time = 0.0
+        handled = []
+        callback = robot._throttled("Image", "rgb_time", 0.2, handled.append)
+        with mock.patch.object(jb, "deserialize_message", side_effect=lambda data, kind: data) as convert:
+            robot.rgb_time = time.monotonic()
+            callback(b"cuadro")
+            convert.assert_not_called()
+            robot.rgb_time -= 0.3
+            callback(b"cuadro")
+        self.assertEqual(handled, [b"cuadro"])
+
+
+class SafetyScanTest(unittest.TestCase):
+    def robot(self, ranges):
         robot = FakeRobot.__new__(FakeRobot)
         robot.state_lock = threading.RLock()
-        robot.rgb, robot.rgb_encoding, robot.rgb_time = None, None, 0.0
-        msg = types.SimpleNamespace(encoding="bgr8", height=2, width=2, step=6, data=bytes(12))
-        with mock.patch.object(jb.cv2, "cvtColor"):
-            robot._on_rgb(msg)
-            first = robot.rgb
-            self.assertIsNotNone(first)
-            robot._on_rgb(msg)
-            self.assertIs(robot.rgb, first)
-            robot.rgb_time -= jb.CAMERA_PROCESS_PERIOD_S + 0.01
-            robot._on_rgb(msg)
-            self.assertIsNot(robot.rgb, first)
+        n = len(ranges)
+        scan = types.SimpleNamespace(ranges=ranges, range_min=0.15, range_max=12.0,
+                                     angle_min=-math.pi, angle_increment=2 * math.pi / n)
+        robot._on_scan(scan)
+        return robot
+
+    def test_el_freno_usa_el_lidar_completo(self):
+        self.assertEqual(jb.SAFETY_SCAN_TOPIC, "/scan_raw")
+
+    def test_ve_obstaculo_atras(self):
+        # Marco del LiDAR: 0° es la parte trasera del robot (montaje a 180°).
+        ranges = [float("inf")] * 360
+        ranges[180] = 0.4
+        robot = self.robot(ranges)
+        self.assertAlmostEqual(robot._nearest(-1), 0.4)
+        self.assertEqual(robot._nearest(1), 12.0)
+
+    def test_ignora_rebotes_del_propio_robot(self):
+        ranges = [float("inf")] * 360
+        ranges[180] = 0.18
+        self.assertEqual(self.robot(ranges)._nearest(-1), 12.0)
 
 
 class BatteryFreshnessTest(unittest.TestCase):

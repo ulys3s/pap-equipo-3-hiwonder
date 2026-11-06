@@ -30,14 +30,15 @@ scp "${ssh_opts[@]}" -q \
   "$here/pap_robot/jetauto_bridge.py" "$here/pap_robot/pap_navigation.py" \
   "$here/pap_robot/pap_robot_core.launch.py" "$here/pap_robot/pap-lidar-start.sh" \
   "$here/pap_robot/pap-sensor-watchdog.sh" "$here/pap_robot/pap-sensor-watchdog.service" \
+  "$here/pap_robot/pap-eth-static.sh" "$here/pap_robot/pap-eth-static.service" \
   "$here/pap_kids/pap_kids_server.py" "$here/pap_kids/mission_rules.py" "$here/pap_kids/ask_ai.py" \
   "$scp_host:$stage/"
 scp "${ssh_opts[@]}" -q "$here"/pap_kids/web/* "$scp_host:$stage/web/"
 ssh -t "${ssh_opts[@]}" "$host" "set -e
   sudo install -m 0755 $stage/jetauto_bridge.py /opt/pap-robot/
   sudo install -m 0644 $stage/pap_navigation.py $stage/pap_robot_core.launch.py /opt/pap-robot/
-  sudo install -m 0755 $stage/pap-lidar-start.sh $stage/pap-sensor-watchdog.sh /opt/pap-robot/
-  sudo install -m 0644 $stage/pap-sensor-watchdog.service /etc/systemd/system/
+  sudo install -m 0755 $stage/pap-lidar-start.sh $stage/pap-sensor-watchdog.sh $stage/pap-eth-static.sh /opt/pap-robot/
+  sudo install -m 0644 $stage/pap-sensor-watchdog.service $stage/pap-eth-static.service /etc/systemd/system/
   sudo install -m 0755 $stage/pap_kids_server.py /opt/pap-kids/
   sudo install -m 0644 $stage/mission_rules.py $stage/ask_ai.py /opt/pap-kids/
   sudo install -m 0644 $stage/web/* /opt/pap-kids/web/
@@ -45,6 +46,7 @@ ssh -t "${ssh_opts[@]}" "$host" "set -e
   $restart_core
   sudo systemctl restart pap-jetauto-bridge pap-kids
   sudo systemctl enable --now pap-sensor-watchdog
+  sudo systemctl enable pap-eth-static
   rm -rf $stage
   sleep 6
   curl -s -m 5 127.0.0.1:8080/config.json && echo && echo 'Listo: recarga la app en el navegador.'"

@@ -475,7 +475,7 @@ class KidsHandler(BaseHTTPRequestHandler):
             except Exception:
                 status = {}
             payload = {
-                "model": ASK_MODEL, "stream": False, "think": False, "keep_alive": "10m",
+                "model": ASK_MODEL, "stream": False, "think": False, "keep_alive": "1m",
                 "options": {"num_predict": 160, "temperature": 0.6},
                 "messages": ask_ai.build_messages(question, ask_ai.clean_history(body.get("history")), objects, status),
             }

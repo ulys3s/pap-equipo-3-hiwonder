@@ -26,6 +26,7 @@ from rclpy.qos import qos_profile_sensor_data
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from sensor_msgs.msg import Image, LaserScan, PointCloud2
+from rclpy.serialization import deserialize_message
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import UInt16
 from std_srvs.srv import Trigger
@@ -88,6 +89,12 @@ DRIVE_ANGULAR_ACCEL_RPS2 = 1.50
 # La cámara publica a 30 fps; la app la pide a 4 fps como máximo. Procesar de más
 # gasta CPU y batería todo el tiempo aunque nadie la esté viendo.
 CAMERA_PROCESS_PERIOD_S = 0.2
+# El filtro de HiWonder oculta ±92° de /scan, que por el montaje a 180° es toda la
+# mitad trasera. El freno usa /scan_raw (360°) e ignora los rebotes del propio robot,
+# con el mismo límite de 20 cm del filtro. SLAM sigue usando /scan.
+SAFETY_SCAN_TOPIC = "/scan_raw"
+SCAN_SELF_RETURN_M = 0.2
+CLOUD_SYNC_PERIOD_S = 2.0
 NAV_MODE_WAIT_S = 75.0           # la app espera esto y luego sigue consultando /nav/status
 MAP_PREVIEW_MAX_PX = 1200
 EXPLORE_MIN_SECONDS = 60
@@ -245,15 +252,23 @@ class JetAutoBridge(Node):
         self.initial_pose_pub = self.create_publisher(PoseWithCovarianceStamped, "/initialpose", 1)
         self.create_subscription(Odometry, "/odom", self._on_odom, 10)
         self.create_subscription(Odometry, "/odom_raw", self._on_motion_odom, 10)
-        self.create_subscription(LaserScan, "/scan", self._on_scan, qos_profile_sensor_data)
-        self.create_subscription(Image, "/depth_cam/depth/image_raw", self._on_depth, qos_profile_sensor_data)
-        self.create_subscription(Image, "/depth_cam/rgb/image_raw", self._on_rgb, qos_profile_sensor_data)
+        self.create_subscription(LaserScan, SAFETY_SCAN_TOPIC, self._on_scan, qos_profile_sensor_data)
+        # raw=True: deserializar cada cuadro en Python es lo que más CPU gastaba,
+        # aunque luego se descartara. Sólo se convierten los cuadros que se usan.
         self.create_subscription(
-            PointCloud2,
-            "/depth_cam/depth/points",
-            self._on_point_cloud,
-            qos_profile_sensor_data,
+            Image, "/depth_cam/depth/image_raw",
+            self._throttled(Image, "depth_time", CAMERA_PROCESS_PERIOD_S, self._on_depth),
+            qos_profile_sensor_data, raw=True,
         )
+        self.create_subscription(
+            Image, "/depth_cam/rgb/image_raw",
+            self._throttled(Image, "rgb_time", CAMERA_PROCESS_PERIOD_S, self._on_rgb),
+            qos_profile_sensor_data, raw=True,
+        )
+        # La nube de puntos sólo alimenta el mapa 3D: fuera de un mapeo no se pide,
+        # y así la cámara tampoco tiene que calcularla.
+        self.cloud_subscription = None
+        self.create_timer(CLOUD_SYNC_PERIOD_S, self._sync_cloud_subscription)
         self.create_subscription(UInt16, "/ros_robot_controller/battery", self._on_battery, 10)
         self.create_subscription(ObjectsInfo, "/yolov5/object_detect", self._on_objects, 10)
         map_qos = QoSProfile(
@@ -282,7 +297,29 @@ class JetAutoBridge(Node):
             self.motion_odom = msg
             self.motion_odom_time = time.monotonic()
 
+    def _throttled(self, msg_type, stamp_attr, period, handler):
+        def callback(data):
+            if time.monotonic() - getattr(self, stamp_attr) >= period:
+                handler(deserialize_message(data, msg_type))
+        return callback
+
+    def _cloud_wanted(self):
+        return self.exploration_active or nav.read_mode(NAV_MODE_FILE)["mode"] == "slam"
+
+    def _sync_cloud_subscription(self):
+        wanted = self._cloud_wanted()
+        if wanted and self.cloud_subscription is None:
+            self.cloud_subscription = self.create_subscription(
+                PointCloud2, "/depth_cam/depth/points",
+                self._throttled(PointCloud2, "cloud_last_processed", POINT_CLOUD_PERIOD_S, self._on_point_cloud),
+                qos_profile_sensor_data, raw=True,
+            )
+        elif not wanted and self.cloud_subscription is not None:
+            self.destroy_subscription(self.cloud_subscription)
+            self.cloud_subscription = None
+
     def _on_scan(self, msg):
+        msg.range_min = max(msg.range_min, SCAN_SELF_RETURN_M)
         with self.state_lock:
             self.scan = msg
             self.scan_time = time.monotonic()
@@ -290,8 +327,6 @@ class JetAutoBridge(Node):
     def _on_rgb(self, msg):
         """Keep the newest RGB frame as BGR without requiring cv_bridge."""
         now = time.monotonic()
-        if now - self.rgb_time < CAMERA_PROCESS_PERIOD_S:
-            return
         try:
             encoding = msg.encoding.lower()
             channels = {
@@ -343,8 +378,6 @@ class JetAutoBridge(Node):
 
     def _on_depth(self, msg):
         now = time.monotonic()
-        if now - self.depth_time < CAMERA_PROCESS_PERIOD_S:
-            return
         try:
             if msg.encoding in ("16UC1", "mono16"):
                 image = np.frombuffer(msg.data, dtype=np.uint16).reshape(msg.height, msg.width)
