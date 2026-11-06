@@ -108,6 +108,7 @@ function connectionText(status) {
   const missing = [];
   if (!status.lidar_ready) missing.push("LiDAR");
   if (status.battery_raw == null) missing.push("batería");
+  if (status.battery_shutdown_in_s != null) return "⚠️ Batería vacía: el robot se apaga en " + status.battery_shutdown_in_s + " s. Conecta el cargador.";
   if (status.battery_locked) return "Batería vacía: recárgala para volver a moverte";
   return missing.length ? "Robot conectado, sin señal de " + missing.join(" ni ") : "Robot conectado";
 }

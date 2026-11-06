@@ -80,7 +80,10 @@ terminar la carga y alarma debajo de 10 V. El equipo definió 12.5 V como 100 % 
 10.9 V como 0 % (`PAP_BATTERY_FULL_MV`, `PAP_BATTERY_EMPTY_MV`). El porcentaje es
 una estimación lineal con el voltaje promediado 5 s; no sustituye un medidor de
 estado de carga. Por debajo de 10.9 V se bloquea el movimiento hasta recuperar
-11.1 V, pero la Jetson sigue consumiendo: hay que cargar o apagar el robot.
+11.1 V. Si sigue por debajo durante 2 minutos (`PAP_BATTERY_SHUTDOWN_S`, 0 lo
+desactiva), `pap-battery-guard` apaga la Jetson de forma ordenada; hay que encenderla
+a mano. Si el voltaje sube, la cuenta vuelve a empezar. Sin lectura de batería nunca
+se apaga.
 
 ## Cámara
 

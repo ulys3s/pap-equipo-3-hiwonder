@@ -61,6 +61,10 @@ MIN_MOTION_BATTERY_MV = BATTERY_EMPTY_MV
 # evita frenar por una caída breve, y el margen evita volver a arrancar por el rebote.
 BATTERY_FILTER_S = 5.0
 BATTERY_RESUME_MARGIN_MV = 200
+# Bajo el 0 % sostenido, pap-battery-guard apaga la Jetson. 0 lo desactiva. Si el
+# voltaje sube (cargador conectado), la cuenta vuelve a empezar.
+BATTERY_SHUTDOWN_S = float(os.environ.get("PAP_BATTERY_SHUTDOWN_S", "120"))
+BATTERY_RISING_MV = 50
 MIN_INSPECTION_BATTERY_MV = MIN_MOTION_BATTERY_MV
 # El controlador publica el voltaje periódicamente. Si deja de hacerlo (por ejemplo,
 # el USB se reconecta y su hilo de lectura muere), el último valor ya no es verdad.
@@ -258,6 +262,8 @@ class JetAutoBridge(Node):
         self.battery_time = 0.0
         self.battery_samples = deque()
         self.battery_locked = False
+        self.battery_below_since = None
+        self.battery_below_min = None
         self.objects = []
         self.objects_seq = 0
         self.objects_time = 0.0
@@ -432,6 +438,13 @@ class JetAutoBridge(Node):
                 self.battery_locked = True
             elif average >= MIN_MOTION_BATTERY_MV + BATTERY_RESUME_MARGIN_MV:
                 self.battery_locked = False
+            if average >= MIN_MOTION_BATTERY_MV:
+                self.battery_below_since = None
+            elif self.battery_below_since is None or average > self.battery_below_min + BATTERY_RISING_MV:
+                self.battery_below_since = now
+                self.battery_below_min = average
+            else:
+                self.battery_below_min = min(self.battery_below_min, average)
 
     @property
     def battery_mv(self):
@@ -439,6 +452,12 @@ class JetAutoBridge(Node):
         if not self._fresh(self.battery_time, BATTERY_MAX_AGE_S):
             return None
         return self.battery_value_mv
+
+    def _battery_shutdown_in(self):
+        """Segundos para apagar la Jetson, o None si no toca. Sin lectura nunca apaga."""
+        if BATTERY_SHUTDOWN_S <= 0 or self.battery_below_since is None or self.battery_mv is None:
+            return None
+        return max(0, int(math.ceil(BATTERY_SHUTDOWN_S - (time.monotonic() - self.battery_below_since))))
 
     @staticmethod
     def _age_s(timestamp):
@@ -721,6 +740,7 @@ class JetAutoBridge(Node):
                 "battery_percent": battery_percent(self.battery_mv),
                 "battery_low": self.battery_mv is not None and battery_percent(self.battery_mv) <= BATTERY_LOW_PERCENT,
                 "battery_locked": self.battery_locked,
+                "battery_shutdown_in_s": self._battery_shutdown_in(),
                 "battery_empty_mv": BATTERY_EMPTY_MV,
                 "battery_full_mv": BATTERY_FULL_MV,
                 "battery_age_s": self._age_s(self.battery_time),

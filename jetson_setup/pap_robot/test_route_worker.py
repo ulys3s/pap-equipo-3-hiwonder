@@ -256,6 +256,8 @@ class BatteryFreshnessTest(unittest.TestCase):
         robot.battery_time = 0.0
         robot.battery_samples = jb.deque()
         robot.battery_locked = False
+        robot.battery_below_since = None
+        robot.battery_below_min = None
         return robot
 
     def read(self, robot, *values):
@@ -299,6 +301,39 @@ class BatteryFreshnessTest(unittest.TestCase):
         robot.battery_locked = True
         with self.assertRaisesRegex(RuntimeError, "recárgala"):
             jb.JetAutoBridge._motion_precheck(robot)
+
+    def test_apagado_cuenta_solo_bajo_el_limite(self):
+        robot = self.robot()
+        self.read(robot, 11200)
+        self.assertIsNone(robot._battery_shutdown_in())
+        robot.battery_samples.clear()
+        self.read(robot, 10800)
+        self.assertEqual(robot._battery_shutdown_in(), int(jb.BATTERY_SHUTDOWN_S))
+        robot.battery_below_since -= jb.BATTERY_SHUTDOWN_S + 1
+        self.assertEqual(robot._battery_shutdown_in(), 0)
+
+    def test_sin_lectura_nunca_apaga(self):
+        robot = self.robot()
+        self.read(robot, 10800)
+        robot.battery_below_since -= jb.BATTERY_SHUTDOWN_S + 1
+        robot.battery_time -= jb.BATTERY_MAX_AGE_S + 1
+        self.assertIsNone(robot._battery_shutdown_in())
+
+    def test_si_el_voltaje_sube_no_apaga(self):
+        robot = self.robot()
+        self.read(robot, 10700)
+        robot.battery_below_since -= jb.BATTERY_SHUTDOWN_S - 5
+        robot.battery_samples.clear()
+        self.read(robot, 10700 + jb.BATTERY_RISING_MV + 20)
+        self.assertEqual(robot._battery_shutdown_in(), int(jb.BATTERY_SHUTDOWN_S))
+
+    def test_ruido_pequeno_no_reinicia_la_cuenta(self):
+        robot = self.robot()
+        self.read(robot, 10700)
+        robot.battery_below_since -= 60
+        robot.battery_samples.clear()
+        self.read(robot, 10720)
+        self.assertLess(robot._battery_shutdown_in(), jb.BATTERY_SHUTDOWN_S - 50)
 
     def test_una_caida_breve_no_bloquea(self):
         robot = self.robot()

@@ -1,0 +1,12 @@
+[Unit]
+Description=PAP: apaga la Jetson si la batería sigue bajo el límite
+After=pap-jetauto-bridge.service
+
+[Service]
+Type=simple
+ExecStart=/opt/pap-robot/pap-battery-guard.sh
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
