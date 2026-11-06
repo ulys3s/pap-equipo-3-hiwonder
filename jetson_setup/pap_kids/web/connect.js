@@ -421,6 +421,14 @@ class BrowserDemoRobot {
     if (route === "/api/explore/status") return this.exploreStatus();
     if (route === "/api/see") { await new Promise((r) => setTimeout(r, 700)); return this.see(); }
     if (route === "/api/ask") { await new Promise((r) => setTimeout(r, 1500)); return this.ask(options); }
+    if (route === "/api/drive") {
+      needAdult();
+      return { ok: true, demo: true, moving: true, blocked: null };
+    }
+    if (route === "/api/camera/pan") {
+      needAdult();
+      return { ok: true, demo: true, position: Math.max(100, Math.min(900, body.position)) };
+    }
     if (route === "/api/stop") {
       if (this.route) {
         const p = this.routePose();

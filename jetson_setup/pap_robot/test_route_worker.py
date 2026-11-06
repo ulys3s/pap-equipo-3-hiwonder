@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 for name in ("cv2", "rclpy", "rclpy.duration", "rclpy.executors", "rclpy.node", "rclpy.qos", "rclpy.time", "rclpy.serialization",
              "geometry_msgs", "geometry_msgs.msg", "interfaces", "interfaces.msg", "nav_msgs", "nav_msgs.msg",
              "sensor_msgs", "sensor_msgs.msg", "sensor_msgs_py", "std_msgs", "std_msgs.msg",
-             "std_srvs", "std_srvs.srv", "tf2_ros"):
+             "std_srvs", "std_srvs.srv", "tf2_ros", "ros_robot_controller_msgs", "ros_robot_controller_msgs.msg"):
     if name not in sys.modules:
         try:
             __import__(name)
@@ -57,6 +57,7 @@ class FakeRobot(jb.JetAutoBridge):
         self.map_msg = free_map()
         self.pose = [0.0, 0.0, 0.0]
         self.turns = []
+        self.camera_pan = None
         self.logger = mock.MagicMock()
 
     def get_logger(self):
@@ -160,6 +161,91 @@ class SafetyScanTest(unittest.TestCase):
         ranges = [float("inf")] * 360
         ranges[180] = 0.18
         self.assertEqual(self.robot(ranges)._nearest(-1), 12.0)
+
+
+class DirectionalDriveTest(unittest.TestCase):
+    def robot(self, degrees_to_range):
+        """LiDAR simulado. Marco del LiDAR: el frente del robot queda a 180°."""
+        robot = FakeRobot.__new__(FakeRobot)
+        robot.state_lock = threading.RLock()
+        robot.map_msg, robot.drive_grid = None, (None, None)
+        ranges = [float("inf")] * 360
+        for robot_deg, value in degrees_to_range.items():
+            ranges[robot_deg % 360] = value  # índice i = i-180° del LiDAR = i° del robot
+        robot._on_scan(types.SimpleNamespace(ranges=ranges, range_min=0.15, range_max=12.0,
+                                             angle_min=-math.pi, angle_increment=2 * math.pi / 360))
+        robot._map_fresh = lambda age: False
+        robot._sector_clearance = lambda center, half: jb.JetAutoBridge._sector_clearance(robot, center, half)
+        return robot
+
+    def test_el_tope_no_cambia_la_direccion(self):
+        x, y = jb.limit_drive_speed(0.6, 0.6)
+        self.assertAlmostEqual(math.hypot(x, y), jb.DRIVE_MAX_LINEAR_MPS)
+        self.assertAlmostEqual(x, y)
+
+    def test_hacia_atras_va_despacio(self):
+        x, y = jb.limit_drive_speed(-0.3, 0.0)
+        self.assertAlmostEqual(x, -jb.DRIVE_REAR_MAX_MPS)
+        x, y = jb.limit_drive_speed(-0.2, 0.2)  # diagonal atrás a 135°
+        self.assertAlmostEqual(math.hypot(x, y), jb.DRIVE_REAR_MAX_MPS)
+        self.assertAlmostEqual(jb.limit_drive_speed(0.3, 0.0)[0], 0.3)
+        self.assertAlmostEqual(jb.limit_drive_speed(0.0, 0.3)[1], 0.3)  # de lado no es atrás
+
+    def test_el_freno_mira_a_donde_va(self):
+        robot = self.robot({90: 0.25})  # obstáculo a la izquierda del robot
+        self.assertIn("Obstáculo", robot._drive_block(0.0, 0.0, 0.2))
+        self.assertIsNone(robot._drive_block(0.0, 0.0, -0.2))
+        self.assertIsNone(robot._drive_block(0.2, 0.0, 0.0))
+
+    def test_el_freno_ve_en_diagonal(self):
+        robot = self.robot({45: 0.30})
+        self.assertIn("Obstáculo", robot._drive_block(0.15, 0.0, 0.15))
+        self.assertIsNone(robot._drive_block(0.15, 0.0, -0.15))
+
+    def test_a_mas_velocidad_frena_desde_mas_lejos(self):
+        robot = self.robot({0: 0.36})
+        self.assertIsNone(robot._drive_block(0.10, 0.0))
+        self.assertIn("Obstáculo", robot._drive_block(0.30, 0.0))
+
+
+class CameraPanTest(unittest.TestCase):
+    def robot(self):
+        robot = FakeRobot.__new__(FakeRobot)
+        robot.state_lock = threading.RLock()
+        robot.route_active = robot.exploration_active = False
+        robot.camera_pan = None
+        robot.servo_pub = mock.MagicMock()
+        robot._is_armed = lambda: True
+        return robot
+
+    def test_respeta_los_limites(self):
+        robot = self.robot()
+        self.assertEqual(robot.camera_pan_to(5000)["position"], jb.CAMERA_PAN_MAX)
+        self.assertEqual(robot.camera_pan_to(-5)["position"], jb.CAMERA_PAN_MIN)
+
+    def test_primer_movimiento_es_lento(self):
+        robot = self.robot()
+        robot.camera_pan_to(500)
+        self.assertEqual(robot.servo_pub.publish.call_args[0][0].duration, jb.CAMERA_PAN_FIRST_MOVE_S)
+
+    def test_no_se_mueve_durante_una_ruta_ni_desarmado(self):
+        robot = self.robot()
+        robot.route_active = True
+        with self.assertRaises(RuntimeError):
+            robot.camera_pan_to(500)
+        robot.route_active = False
+        robot._is_armed = lambda: False
+        with self.assertRaises(RuntimeError):
+            robot.camera_pan_to(500)
+
+    def test_rutas_piden_la_camara_centrada(self):
+        robot = self.robot()
+        robot._require_camera_centered()  # nunca se movió
+        robot.camera_pan = 700
+        with self.assertRaises(RuntimeError):
+            robot._require_camera_centered()
+        robot.camera_pan = 505
+        robot._require_camera_centered()
 
 
 class BatteryFreshnessTest(unittest.TestCase):

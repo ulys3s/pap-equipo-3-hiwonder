@@ -303,7 +303,7 @@
               <button id="real-stop" class="danger" type="button" hidden>✋ Detener misión</button>
             </div>
             <p class="hint" id="real-result" role="status"></p>
-            <p class="hint">El robot sigue el mismo camino que la simulación a 10 cm/s, se frena si el LiDAR ve algo enfrente y se detiene solo si la app deja de responder. Simula primero y quédate junto al robot.</p>
+            <p class="hint">El robot sigue el mismo camino que la simulación a 15 cm/s, se frena si el LiDAR ve algo enfrente y se detiene solo si la app deja de responder. Simula primero y quédate junto al robot.</p>
           </details>
 
           <details class="card">
@@ -417,7 +417,7 @@
     </section>
 
     <section id="tab-drive" class="panel">
-      <p class="not-validated" role="note">⚠️ <strong>No validado en robot real.</strong> Manejar sin mapa y el freno del LiDAR a 30 cm, adelante y atrás, todavía no se han probado con el robot en movimiento. Prueba a baja velocidad, con un adulto junto al interruptor.</p>
+      <p class="not-validated" role="note">⚠️ <strong>No validado en robot real.</strong> Los joysticks, las velocidades nuevas, el motor de la cámara y el freno del LiDAR en cada dirección todavía no se han probado con el robot en movimiento. Empieza en 🐢 Lento, con un adulto junto al interruptor.</p>
       <div class="mission-bar">
         <span id="drive-link" class="chip chip-stop">🔴 Desconectado</span>
         <span id="drive-chip" class="chip chip-locked">🔒 Bloqueado</span>
@@ -447,36 +447,42 @@
         <div class="side">
           <div class="card">
             <h2>Manejo manual</h2>
-            <p class="hint">Mantén presionada una flecha (o usa las flechas del teclado). Al soltarla, el robot se detiene. Arriba elige <strong>Sin mapa</strong> (ves la cámara del robot) o <strong>Con mapa</strong> (ves el mapa en tiempo real). En los dos el LiDAR vigila todo el tiempo y frena si algo está a menos de 30 cm.</p>
+            <p class="hint"><strong>Mover</strong> lleva al robot hacia cualquier lado sin girarlo; al soltarlo se detiene. Con los botones ↺ ↻ gira, y puedes combinarlos. <strong>Cámara</strong> mueve su motor a los lados. En teclado: flechas para mover, Q y E para girar. El LiDAR frena en la dirección en la que vas: desde 30 cm al frente y 20 cm a los lados, y desde más lejos a mayor velocidad.</p>
+            <p class="hint warn-text">⬇️ Hacia atrás va a máximo 10 cm/s: el LiDAR podría no ver detrás del robot.</p>
             <div class="mission-stats four">
               <div><span class="mini-label">LiDAR</span><span class="mini" id="drive-lidar">--</span></div>
               <div><span class="mini-label">Libre al frente</span><span class="mini" id="drive-front">-- cm</span></div>
               <div><span class="mini-label">Libre atrás</span><span class="mini" id="drive-rear">-- cm</span></div>
-              <div><span class="mini-label">Freno</span><span class="mini">30 cm</span></div>
+              <div><span class="mini-label">Cámara</span><span class="mini" id="drive-pan">--</span></div>
             </div>
-            <div class="dpad" id="dpad">
-              <span></span>
-              <button class="drive-btn" type="button" data-linear="1" data-angular="0" aria-label="Avanzar">⬆️</button>
-              <span></span>
-              <button class="drive-btn" type="button" data-linear="0" data-angular="1" aria-label="Girar a la izquierda">↺</button>
+            <div class="sticks">
+              <div class="stick-box">
+                <span class="mini-label">🕹️ Mover (360°)</span>
+                <div id="move-stick" class="stick" role="group" aria-label="Joystick para mover el robot en cualquier dirección"><span class="stick-knob"></span></div>
+              </div>
+              <div class="stick-box">
+                <span class="mini-label">📷 Cámara</span>
+                <div id="camera-stick" class="stick stick-horizontal" role="group" aria-label="Joystick para mover la cámara a los lados"><span class="stick-knob"></span></div>
+              </div>
+            </div>
+            <div class="turn-row">
+              <button class="drive-btn" type="button" data-turn="1" aria-label="Girar a la izquierda">↺</button>
               <button id="drive-stop" class="drive-btn stop-btn" type="button" aria-label="Detener">✋</button>
-              <button class="drive-btn" type="button" data-linear="0" data-angular="-1" aria-label="Girar a la derecha">↻</button>
-              <span></span>
-              <button class="drive-btn" type="button" data-linear="-1" data-angular="0" aria-label="Retroceder">⬇️</button>
-              <span></span>
+              <button class="drive-btn" type="button" data-turn="-1" aria-label="Girar a la derecha">↻</button>
+              <button id="camera-center" class="secondary" type="button">🎯 Centrar cámara</button>
             </div>
             <div class="drive-speed">
               <div class="row-between">
                 <span class="mini-label">Velocidad</span>
-                <strong id="drive-speed-label">10 cm/s</strong>
+                <strong id="drive-speed-label">20 cm/s</strong>
               </div>
               <div class="speed-presets" role="group" aria-label="Velocidad">
-                <button type="button" class="speed-preset" data-speed="0.05">🐢 Lento</button>
-                <button type="button" class="speed-preset active" data-speed="0.10">🚶 Normal</button>
-                <button type="button" class="speed-preset" data-speed="0.15">🐇 Rápido</button>
+                <button type="button" class="speed-preset" data-speed="0.10">🐢 Lento</button>
+                <button type="button" class="speed-preset active" data-speed="0.20">🚶 Normal</button>
+                <button type="button" class="speed-preset" data-speed="0.30">🐇 Rápido</button>
               </div>
-              <input id="drive-speed" type="range" min="0.05" max="0.15" step="0.01" value="0.10" aria-label="Velocidad fina">
-              <div class="speed-scale"><span>5</span><span>10</span><span>15 cm/s</span></div>
+              <input id="drive-speed" type="range" min="0.05" max="0.30" step="0.01" value="0.20" aria-label="Velocidad fina">
+              <div class="speed-scale"><span>5</span><span>15</span><span>30 cm/s</span></div>
             </div>
           </div>
           <div class="card real-panel">

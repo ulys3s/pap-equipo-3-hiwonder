@@ -1,21 +1,28 @@
 "use strict";
 
-// Manejo manual (control remoto). Mientras se mantiene una flecha, la app manda
-// una orden cada 150 ms; el puente se detiene solo si deja de recibirlas (0.45 s)
+// Manejo manual (control remoto). Mientras se usa un joystick, la app manda una
+// orden cada 150 ms; el puente se detiene solo si deja de recibirlas (0.45 s)
 // y revisa el LiDAR antes de cada paso. No necesita mapa: si hay uno cargado y el
 // robot está ubicado, además evita las paredes del mapa.
 //
 // Nunca hay dos órdenes en camino. Cada una tiene un tope corto; si falla se
-// reintenta con espera creciente y, tras varias, se suelta la flecha y se avisa.
+// reintenta con espera creciente y, tras varias, se suelta el mando y se avisa.
 const DRIVE_SEND_MS = 150;
 const DRIVE_TIMEOUT_MS = 700;
 const DRIVE_MAX_FAILS = 3;
 const DRIVE_BACKOFF_MS = 150;
-const DRIVE_TURN_RPS = 0.5;
+const DRIVE_TURN_RPS = 0.8;
+const STICK_DEAD_ZONE = 0.12;
+const CAMERA_SEND_MS = 120;
+const CAMERA_UNITS_PER_S = 250;
+const CAMERA_CENTER = 500;
+const CAMERA_MIN_STEP = 2;
 const DRIVE_MAP_MS = 400;
 
 const DRIVE_CAMERA_MS = 250;
-const dui = { cmd: null, timer: null, sending: false, stopAfterSend: false, fails: 0, retryAt: 0, blocked: null, mode: "camera", cameraBusy: false };
+// inputs: lo que el usuario sostiene ahora. latched: se soltó solo (error o conexión)
+// y no vuelve a arrancar hasta que suelte los mandos.
+const dui = { cmd: null, inputs: { x: 0, y: 0, turn: 0 }, latched: false, camera: { position: CAMERA_CENTER, rate: 0, timer: null, sending: false }, timer: null, sending: false, stopAfterSend: false, fails: 0, retryAt: 0, blocked: null, mode: "camera", cameraBusy: false };
 
 // Dos formas de manejar: "camera" (sin mapa, se ve lo que ve el robot) y "map"
 // (con un mapa cargado y el robot ubicado, se ve el mapa en tiempo real).
@@ -54,7 +61,7 @@ function pollDriveCamera() {
 }
 
 function setDriveSpeed(value) {
-  const v = Math.min(0.15, Math.max(0.05, +value));
+  const v = Math.min(0.30, Math.max(0.05, +value));
   $("drive-speed").value = v.toFixed(2);
   $("drive-speed-label").textContent = Math.round(v * 100) + " cm/s";
   document.querySelectorAll(".speed-preset").forEach((b) => b.classList.toggle("active", Math.abs(+b.dataset.speed - v) < 0.001));
@@ -95,6 +102,7 @@ function driveReady() {
 }
 
 function renderDrive() {
+  const s = state.status || {};
   const list = $("drive-checks");
   list.innerHTML = "";
   driveChecks().forEach(([label, ok]) => {
@@ -104,7 +112,11 @@ function renderDrive() {
     list.appendChild(li);
   });
   const ready = driveReady();
-  document.querySelectorAll("#dpad .drive-btn[data-linear]").forEach((b) => { b.disabled = !ready; });
+  document.querySelectorAll(".drive-btn[data-turn]").forEach((b) => { b.disabled = !ready; });
+  $("camera-center").disabled = !ready;
+  ["move-stick", "camera-stick"].forEach((id) => $(id).classList.toggle("disabled", !ready));
+  const pan = s.camera_pan;
+  $("drive-pan").textContent = pan == null ? "Sin mover" : Math.abs(pan - CAMERA_CENTER) <= 15 ? "Centrada" : String(pan);
   const chip = $("drive-chip");
   chip.textContent = ready ? (dui.cmd ? "🚗 Manejando" : "🔓 Listo para manejar") : "🔒 Bloqueado";
   chip.className = "chip " + (ready ? "chip-ready" : "chip-locked");
@@ -112,8 +124,8 @@ function renderDrive() {
   mapChip.textContent = dui.mode === "camera" ? "📷 Sin mapa: cámara + sensores"
     : driveMapReady() ? "🗺️ Con mapa + sensores" : "🗺️ Falta cargar el mapa y ubicar al robot";
   $("drive-map-empty").hidden = dui.mode !== "map" || driveMapReady();
-  const s = state.status || {};
-  const cm = (v) => (v == null ? "--" : Math.round(v * 100) + " cm");
+  // 12 m es el alcance máximo: en ese sector no llegó ningún punto, no que esté libre.
+  const cm = (v) => (v == null ? "--" : v >= 11.9 ? "Sin ver" : Math.round(v * 100) + " cm");
   const hud = $("drive-camera-hud");
   hud.textContent = "⬆️ " + cm(s.front_clearance_m) + "  ·  ⬇️ " + cm(s.rear_clearance_m);
   hud.classList.toggle("near", s.front_clearance_m != null && s.front_clearance_m < 0.45);
@@ -126,7 +138,7 @@ function renderDrive() {
   const left = Math.max(0, Math.round((mui.adultExpires - Date.now()) / 1000));
   $("drive-adult-status").textContent = adultTokenValid()
     ? "🔓 Desbloqueado por " + formatTime(left) + "." : "🔒 Bloqueado. El desbloqueo dura 30 minutos.";
-  if (!adultTokenValid() && dui.cmd) releaseDrive();
+  if (!adultTokenValid() && dui.cmd) abortDrive();
 }
 
 async function sendDrive() {
@@ -138,12 +150,13 @@ async function sendDrive() {
     const result = await postJson("/api/drive", {
       token: mui.adultToken,
       linear_mps: +(cmd.linear * speed).toFixed(3),
+      lateral_mps: +(cmd.lateral * speed).toFixed(3),
       angular_rps: cmd.angular * DRIVE_TURN_RPS,
     }, { timeoutMs: DRIVE_TIMEOUT_MS, allowDuplicate: true });
     dui.fails = 0;
     dui.retryAt = 0;
     if (dui.cmd !== cmd) return;  // ya se soltó la flecha
-    dui.blocked = result.blocked ? { reason: result.blocked, linear: cmd.linear } : null;
+    dui.blocked = result.blocked ? { reason: result.blocked, linear: cmd.linear, lateral: cmd.lateral } : null;
     if (result.blocked) driveFeedback("⛔ " + result.blocked + ". Prueba otra dirección.", "bad");
     else driveFeedback("🚗 Manejando…", "good");
   } catch (e) {
@@ -164,14 +177,14 @@ function handleDriveError(e) {
   if (/ya se está moviendo/.test(e.message)) return;
   if (!e.unreachable) {
     driveFeedback("❌ " + e.message, "bad");
-    releaseDrive();
+    abortDrive();
     return;
   }
   dui.fails += 1;
   if (dui.fails >= DRIVE_MAX_FAILS) {
     driveFeedback("📡 Se perdió la conexión. El robot se frena solo; vuelve a intentarlo.", "bad");
-    dui.blocked = { reason: "sin conexión", linear: 0 };
-    releaseDrive();
+    dui.blocked = { reason: "sin conexión", linear: 0, lateral: 0 };
+    abortDrive();
     return;
   }
   dui.retryAt = Date.now() + DRIVE_BACKOFF_MS * 2 ** dui.fails;
@@ -184,20 +197,57 @@ function sendStop() {
   });
 }
 
-function pressDrive(button) {
+function pressDrive() {
   if (dui.cmd) return;
   if (!driveReady()) {
-    driveFeedback("🔒 Manejar necesita el PIN de un adulto y su confirmación.", "warn");
+    driveFeedback("🔒 Manejar necesita conexión, sensores, el PIN de un adulto y su confirmación.", "warn");
+    dui.latched = true;
     return;
   }
   dui.blocked = null;
   dui.fails = 0;
   dui.retryAt = 0;
-  dui.cmd = { linear: +button.dataset.linear, angular: +button.dataset.angular };
-  button.classList.add("pressed");
+  dui.cmd = { linear: 0, lateral: 0, angular: 0 };
+  applyInputs();
   sendDrive();
   dui.timer = setInterval(sendDrive, DRIVE_SEND_MS);
   renderDrive();
+}
+
+function applyInputs() {
+  dui.cmd.linear = dui.inputs.y;
+  dui.cmd.lateral = -dui.inputs.x;  // a la derecha del joystick = a la derecha del robot
+  dui.cmd.angular = dui.inputs.turn;
+}
+
+// Los mandos cambiaron: arranca, actualiza la orden en curso o detiene.
+function syncDrive() {
+  const { x, y, turn } = dui.inputs;
+  const idle = x === 0 && y === 0 && turn === 0;
+  if (idle) {
+    dui.latched = false;
+    releaseDrive();
+  } else if (!dui.latched) {
+    if (dui.cmd) applyInputs(); else pressDrive();
+  }
+}
+
+function clearInputs() {
+  dui.inputs = { x: 0, y: 0, turn: 0 };
+  document.querySelectorAll(".drive-btn[data-turn]").forEach((b) => b.classList.remove("pressed"));
+}
+
+// Se detiene por su cuenta aunque el dedo siga encima.
+function abortDrive() {
+  dui.latched = true;
+  releaseDrive();
+}
+
+function stopEverything() {
+  clearInputs();
+  resetSticks();
+  cameraRate(0);
+  syncDrive();
 }
 
 function releaseDrive() {
@@ -205,25 +255,141 @@ function releaseDrive() {
   dui.cmd = null;
   clearInterval(dui.timer);
   dui.timer = null;
-  document.querySelectorAll("#dpad .drive-btn").forEach((b) => b.classList.remove("pressed"));
   if (dui.sending) dui.stopAfterSend = true;
   sendStop();
   if (!dui.blocked) driveFeedback("✋ Detenido.");
   renderDrive();
 }
 
-document.querySelectorAll("#dpad .drive-btn[data-linear]").forEach((button) => {
+// Joystick: vector de -1 a 1 (y hacia arriba), con zona muerta al centro.
+function stickVector(dx, dy, radius, deadZone) {
+  let x = dx / radius, y = -dy / radius;
+  const length = Math.hypot(x, y);
+  if (length > 1) { x /= length; y /= length; }
+  if (length < deadZone) return { x: 0, y: 0 };
+  return { x, y };
+}
+
+const sticks = [];
+function makeStick(element, horizontal, onChange) {
+  const knob = element.querySelector(".stick-knob");
+  let pointer = null;
+  const center = () => { knob.style.transform = ""; element.classList.remove("active"); };
+  const release = () => {
+    if (pointer === null) return;
+    pointer = null;
+    center();
+    onChange(0, 0);
+  };
+  const follow = (event) => {
+    const box = element.getBoundingClientRect();
+    const radius = (horizontal ? box.width : box.height) / 2;
+    const dx = event.clientX - (box.left + box.width / 2);
+    const dy = horizontal ? 0 : event.clientY - (box.top + box.height / 2);
+    const scale = Math.min(1, radius / (Math.hypot(dx, dy) || 1));
+    knob.style.transform = "translate(" + dx * scale * 0.65 + "px," + dy * scale * 0.65 + "px)";
+    const v = stickVector(dx, dy, radius, STICK_DEAD_ZONE);
+    onChange(v.x, v.y);
+  };
+  element.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    if (pointer !== null) return;
+    if (element.classList.contains("disabled")) {
+      driveFeedback("🔒 Manejar necesita conexión, sensores, el PIN de un adulto y su confirmación.", "warn");
+      return;
+    }
+    pointer = event.pointerId;
+    element.setPointerCapture(pointer);
+    element.classList.add("active");
+    follow(event);
+  });
+  element.addEventListener("pointermove", (event) => { if (event.pointerId === pointer) follow(event); });
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach((name) => {
+    element.addEventListener(name, (event) => { if (event.pointerId === pointer) release(); });
+  });
+  element.addEventListener("contextmenu", (event) => event.preventDefault());
+  sticks.push(release);
+}
+
+function resetSticks() { sticks.forEach((release) => release()); }
+
+makeStick($("move-stick"), false, (x, y) => {
+  dui.inputs.x = x;
+  dui.inputs.y = y;
+  syncDrive();
+});
+
+document.querySelectorAll(".drive-btn[data-turn]").forEach((button) => {
+  const release = () => {
+    button.classList.remove("pressed");
+    if (dui.inputs.turn === +button.dataset.turn) {
+      dui.inputs.turn = 0;
+      syncDrive();
+    }
+  };
   button.addEventListener("pointerdown", (event) => {
     event.preventDefault();
     button.setPointerCapture(event.pointerId);
-    pressDrive(button);
+    button.classList.add("pressed");
+    dui.inputs.turn = +button.dataset.turn;
+    syncDrive();
   });
-  ["pointerup", "pointercancel", "lostpointercapture"].forEach((name) => button.addEventListener(name, releaseDrive));
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach((name) => button.addEventListener(name, release));
   button.addEventListener("contextmenu", (event) => event.preventDefault());
 });
 
+// --- Motor de la cámara ---------------------------------------------------------
+// El motor recibe una posición: se manda sólo la última, sin encimar peticiones.
+function cameraLimits() {
+  return (state.status && state.status.camera_pan_limits) || [100, 900];
+}
+
+async function sendCamera(position) {
+  const cam = dui.camera;
+  if (cam.sending) return;
+  cam.sending = true;
+  try {
+    const result = await postJson("/api/camera/pan", { token: mui.adultToken, position: Math.round(position) },
+      { timeoutMs: DRIVE_TIMEOUT_MS, allowDuplicate: true });
+    cam.sent = result.position;
+  } catch (e) {
+    driveFeedback("📷 " + e.message, "bad");
+    cameraRate(0);
+  } finally {
+    cam.sending = false;
+  }
+}
+
+function cameraTick() {
+  const cam = dui.camera;
+  const [low, high] = cameraLimits();
+  cam.position = Math.max(low, Math.min(high, cam.position + cam.rate * CAMERA_UNITS_PER_S * CAMERA_SEND_MS / 1000));
+  if (cam.sent == null || Math.abs(cam.position - cam.sent) >= CAMERA_MIN_STEP) sendCamera(cam.position);
+}
+
+function cameraRate(rate) {
+  const cam = dui.camera;
+  cam.rate = rate;
+  if (rate !== 0 && !cam.timer) {
+    if (state.status && state.status.camera_pan != null) cam.position = state.status.camera_pan;
+    cam.timer = setInterval(cameraTick, CAMERA_SEND_MS);
+    cameraTick();
+  } else if (rate === 0 && cam.timer) {
+    clearInterval(cam.timer);
+    cam.timer = null;
+  }
+}
+
+makeStick($("camera-stick"), true, (x) => cameraRate(x));
+
+$("camera-center").addEventListener("click", () => {
+  cameraRate(0);
+  dui.camera.position = CAMERA_CENTER;
+  sendCamera(CAMERA_CENTER);
+});
+
 $("drive-stop").addEventListener("click", () => {
-  releaseDrive();
+  stopEverything();
   sendStop();
   driveFeedback("✋ Detenido.");
 });
@@ -232,7 +398,7 @@ $("drive-stop").addEventListener("click", () => {
 const driveBeforeEmergency = onEmergencyStop;
 onEmergencyStop = function () {
   driveBeforeEmergency();
-  releaseDrive();
+  stopEverything();
 };
 
 // Se perdió la conexión: se suelta la flecha aunque el dedo siga encima.
@@ -241,9 +407,10 @@ onConnectionLost = function () {
   previousConnectionLost();
   if (dui.cmd) {
     driveFeedback("📡 Se perdió la conexión. El robot se frena solo; vuelve a intentarlo.", "bad");
-    dui.blocked = { reason: "sin conexión", linear: 0 };
-    releaseDrive();
+    dui.blocked = { reason: "sin conexión", linear: 0, lateral: 0 };
+    abortDrive();
   }
+  cameraRate(0);
 };
 
 // Al cerrar la pestaña no da tiempo de reintentar: keepalive deja salir el último paro.
@@ -252,26 +419,32 @@ window.addEventListener("pagehide", () => {
   fetch(robotLink.base + "/api/stop", { method: "POST", keepalive: true }).catch(() => {});
 });
 
-const DRIVE_KEYS = { ArrowUp: [1, 0], ArrowDown: [-1, 0], ArrowLeft: [0, 1], ArrowRight: [0, -1] };
+const DRIVE_KEYS = { ArrowUp: ["y", 1], ArrowDown: ["y", -1], ArrowLeft: ["x", -1], ArrowRight: ["x", 1], q: ["turn", 1], e: ["turn", -1] };
+const driveKey = (event) => DRIVE_KEYS[event.key.length === 1 ? event.key.toLowerCase() : event.key];
 document.addEventListener("keydown", (event) => {
-  const keys = DRIVE_KEYS[event.key];
-  if (!keys || !driveActive() || event.target.tagName === "INPUT" || event.repeat) return;
+  const key = driveKey(event);
+  if (!key || !driveActive() || event.target.tagName === "INPUT" || event.repeat) return;
   event.preventDefault();
-  const button = document.querySelector('#dpad .drive-btn[data-linear="' + keys[0] + '"][data-angular="' + keys[1] + '"]');
-  if (button) pressDrive(button);
+  dui.inputs[key[0]] = key[1];
+  syncDrive();
 });
-document.addEventListener("keyup", (event) => { if (DRIVE_KEYS[event.key]) releaseDrive(); });
-window.addEventListener("blur", releaseDrive);
-document.addEventListener("visibilitychange", () => { if (document.hidden) releaseDrive(); });
-document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => { if (!driveActive()) releaseDrive(); }));
+document.addEventListener("keyup", (event) => {
+  const key = driveKey(event);
+  if (!key || dui.inputs[key[0]] !== key[1]) return;
+  dui.inputs[key[0]] = 0;
+  syncDrive();
+});
+window.addEventListener("blur", stopEverything);
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopEverything(); });
+document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => { if (!driveActive()) stopEverything(); }));
 
 $("drive-speed").addEventListener("input", () => setDriveSpeed($("drive-speed").value));
 document.querySelectorAll(".speed-preset").forEach((b) => b.addEventListener("click", () => setDriveSpeed(b.dataset.speed)));
 document.querySelectorAll(".drive-mode").forEach((b) => b.addEventListener("click", () => {
-  releaseDrive();
+  stopEverything();
   setDriveMode(b.dataset.mode);
 }));
-$("drive-confirm").addEventListener("change", () => { if (!$("drive-confirm").checked) releaseDrive(); renderDrive(); });
+$("drive-confirm").addEventListener("change", () => { if (!$("drive-confirm").checked) stopEverything(); renderDrive(); });
 
 $("drive-unlock").addEventListener("click", async () => {
   $("drive-unlock").disabled = true;
@@ -293,10 +466,10 @@ $("drive-unlock").addEventListener("click", async () => {
 function onDriveMapUpdated(off, map, bounds) {
   if (!driveActive() || dui.mode !== "map") return;
   drawMap(off, map, bounds, $("drive-map"), (ctx, toCanvas, pxPerMeter) => {
-    if (!dui.blocked || !map.robot || !dui.blocked.linear) return;
-    const sign = dui.blocked.linear > 0 ? 1 : -1;
-    const ax = map.robot.x_m + sign * 0.3 * Math.cos(map.robot.yaw_rad);
-    const ay = map.robot.y_m + sign * 0.3 * Math.sin(map.robot.yaw_rad);
+    if (!dui.blocked || !map.robot || !(dui.blocked.linear || dui.blocked.lateral)) return;
+    const heading = map.robot.yaw_rad + Math.atan2(dui.blocked.lateral, dui.blocked.linear);
+    const ax = map.robot.x_m + 0.3 * Math.cos(heading);
+    const ay = map.robot.y_m + 0.3 * Math.sin(heading);
     const [cx, cy] = toCanvas(ax, ay);
     ctx.fillStyle = cssColor("--stop");
     ctx.globalAlpha = 0.55;

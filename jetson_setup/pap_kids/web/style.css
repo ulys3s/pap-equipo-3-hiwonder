@@ -440,7 +440,22 @@ details.card label.toggle { display: flex; }
 
 /* --- Manejar ------------------------------------------------------------------ */
 .key-blocked { width: 14px; height: 14px; border-radius: 50%; background: var(--stop); opacity: 0.7; }
-.dpad { display: grid; grid-template-columns: repeat(3, 72px); grid-template-rows: repeat(3, 72px); gap: 8px; justify-content: center; margin: 12px 0; }
+.sticks { display: flex; flex-wrap: wrap; justify-content: space-around; gap: 16px; margin: 14px 0; }
+.stick-box { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.stick {
+  position: relative; width: 150px; height: 150px; border-radius: 50%;
+  border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--card));
+  touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab;
+}
+.stick-horizontal { height: 72px; margin: 39px 0; border-radius: 36px; }
+.stick-knob {
+  position: absolute; top: 50%; left: 50%; width: 60px; height: 60px; margin: -30px 0 0 -30px;
+  border-radius: 50%; background: var(--accent); pointer-events: none;
+}
+.stick.active .stick-knob { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 30%, transparent); }
+.stick.disabled { opacity: 0.4; cursor: not-allowed; }
+.turn-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin: 12px 0; }
+.turn-row .drive-btn { width: 72px; height: 72px; }
 .drive-btn {
   font-size: 30px; border-radius: 16px; border: 2px solid var(--accent); background: var(--card); color: var(--ink);
   touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer;

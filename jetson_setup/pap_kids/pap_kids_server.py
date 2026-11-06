@@ -248,7 +248,11 @@ class DemoRobot:
                 "travelled_m": 0.0, "index": 0, "total": 0,
                 "elapsed_s": round(time.monotonic() - self.route[1], 1) if self.route else None}
 
-    def drive(self, linear, angular):
+    def camera_pan(self, position):
+        self.camera_position = int(max(100, min(900, position)))
+        return {"ok": True, "demo": True, "position": self.camera_position}
+
+    def drive(self, linear, angular, lateral=0.0):
         """Conducción manual simulada: avanza un paso corto si el mapa lo permite."""
         if self.route is not None:
             raise RuntimeError("Hay una ruta en curso")
@@ -256,21 +260,21 @@ class DemoRobot:
             self.fixed_pose = self.pose()
         x, y, yaw = self.fixed_pose
         dt = 0.15
-        yaw += max(-0.6, min(0.6, angular)) * dt
-        linear = max(-0.15, min(0.15, linear))
-        if abs(linear) >= 0.005:
-            sign = 1.0 if linear > 0 else -1.0
+        yaw += max(-1.0, min(1.0, angular)) * dt
+        speed = min(0.30, math.hypot(linear, lateral))
+        heading = yaw + math.atan2(lateral, linear)
+        if speed >= 0.005:
             for step in range(1, 7):
-                for lateral in (-0.13, 0.0, 0.13):
-                    px = x + sign * step * 0.05 * math.cos(yaw) - lateral * math.sin(yaw)
-                    py = y + sign * step * 0.05 * math.sin(yaw) + lateral * math.cos(yaw)
+                for offset in (-0.13, 0.0, 0.13):
+                    px = x + step * 0.05 * math.cos(heading) - offset * math.sin(heading)
+                    py = y + step * 0.05 * math.sin(heading) + offset * math.cos(heading)
                     i, j = int(py / self.RESOLUTION), int(px / self.RESOLUTION)
                     if not (0 <= i < self.SIZE and 0 <= j < self.SIZE) or self.truth[i][j] == 0:
                         self.fixed_pose = (x, y, yaw)
                         return {"ok": True, "demo": True, "moving": False,
                                 "blocked": "Hay una pared u obstáculo en el mapa"}
-            x += linear * dt * math.cos(yaw)
-            y += linear * dt * math.sin(yaw)
+            x += speed * dt * math.cos(heading)
+            y += speed * dt * math.sin(heading)
         self.fixed_pose = (x, y, yaw)
         return {"ok": True, "demo": True, "moving": True, "blocked": None}
 
@@ -727,13 +731,21 @@ class KidsHandler(BaseHTTPRequestHandler):
                 return self._send(409, {"ok": False, "error": "Robot simulado: no hay mapa real que guardar."})
             return self._bridge_post("/map/save", {"name": name} if name else {}, 30.0)
         if path == "/api/drive":
-            error = only("linear_mps", "angular_rps")
-            values = [body.get("linear_mps"), body.get("angular_rps")]
+            error = only("linear_mps", "angular_rps", "lateral_mps")
+            values = [body.get("linear_mps"), body.get("angular_rps"), body.get("lateral_mps", 0.0)]
             if error or not all(mission_rules._is_number(v) for v in values):
                 return self._send(400, {"ok": False, "error": error or "Velocidad inválida"})
             if robot:
                 return self._demo_call(robot.drive, *values)
-            return self._bridge_post("/drive", {"linear_mps": values[0], "angular_rps": values[1]}, 2.0)
+            return self._bridge_post("/drive", {"linear_mps": values[0], "angular_rps": values[1],
+                                                "lateral_mps": values[2]}, 2.0)
+        if path == "/api/camera/pan":
+            error = only("position")
+            if error or not mission_rules._is_number(body.get("position")):
+                return self._send(400, {"ok": False, "error": error or "Posición inválida"})
+            if robot:
+                return self._demo_call(robot.camera_pan, body["position"])
+            return self._bridge_post("/camera/pan", {"position": body["position"]}, 2.0)
         if path == "/api/route/run":
             error = only("confirm", "points")
             if error:
@@ -772,7 +784,7 @@ class KidsHandler(BaseHTTPRequestHandler):
                     "/api/adult/unlock", "/api/adult/lock"):
             return self._mission(method, path)
         if (path in ("/api/maps", "/api/nav/status", "/api/route/status", "/api/nav/mode",
-                     "/api/nav/initial_pose", "/api/route/run", "/api/route/heartbeat", "/api/drive",
+                     "/api/nav/initial_pose", "/api/route/run", "/api/route/heartbeat", "/api/drive", "/api/camera/pan",
                      "/api/explore/start", "/api/map/save")
                 or path.startswith("/api/maps/") or path.startswith("/api/routes/")):
             return self._nav(method, path)
