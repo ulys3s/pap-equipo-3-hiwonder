@@ -46,6 +46,9 @@ install -m 0644 "$script_dir/pap-jetauto-bridge.service" /etc/systemd/system/
 install -m 0644 "$script_dir/pap-slam.service" /etc/systemd/system/
 install -m 0644 "$script_dir/pap-sensor-watchdog.service" /etc/systemd/system/
 install -m 0644 "$script_dir/pap-eth-static.service" /etc/systemd/system/
+# El puente escribe aquí nav_mode.json y default_map con archivo temporal: necesita
+# ser dueño de la carpeta, no sólo de los archivos.
+install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot
 install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot/maps
 install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot/captures
 install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot/routes

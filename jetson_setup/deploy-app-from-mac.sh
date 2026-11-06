@@ -42,6 +42,7 @@ ssh -t "${ssh_opts[@]}" "$host" "set -e
   sudo install -m 0755 $stage/pap_kids_server.py /opt/pap-kids/
   sudo install -m 0644 $stage/mission_rules.py $stage/ask_ai.py /opt/pap-kids/
   sudo install -m 0644 $stage/web/* /opt/pap-kids/web/
+  sudo install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot
   sudo systemctl daemon-reload
   $restart_core
   sudo systemctl restart pap-jetauto-bridge pap-kids
