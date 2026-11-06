@@ -36,6 +36,7 @@ jobs:
         run: |
           python jetson_setup/pap_kids/test_pap_kids_server.py
           node jetson_setup/pap_kids/test_mission.js
+          node jetson_setup/pap_kids/test_connect.js
           python jetson_setup/pap_kids/build_standalone.py
 
       - name: Probar navegación por rutas sin robot

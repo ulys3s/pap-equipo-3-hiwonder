@@ -77,7 +77,18 @@ h2 { font-size: 1.1rem; margin-bottom: 8px; }
 .logo { font-size: 2.6rem; }
 .connection { margin: 0; color: var(--muted); font-size: 0.9rem; }
 .connection.ok { color: var(--good); }
+.connection.warn { color: var(--warn); }
 .connection.bad { color: var(--stop); }
+.pill.pill-bad { color: var(--stop); }
+.tab-warn { font-size: 0.8em; }
+.not-validated {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 2px solid var(--warn);
+  border-radius: 12px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--warn) 14%, var(--card));
+}
 
 .vitals { display: flex; gap: 8px; align-items: center; }
 .pill {

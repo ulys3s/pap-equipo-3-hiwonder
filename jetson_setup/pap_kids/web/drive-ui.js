@@ -4,12 +4,18 @@
 // una orden cada 150 ms; el puente se detiene solo si deja de recibirlas (0.45 s)
 // y revisa el LiDAR antes de cada paso. No necesita mapa: si hay uno cargado y el
 // robot está ubicado, además evita las paredes del mapa.
+//
+// Nunca hay dos órdenes en camino. Cada una tiene un tope corto; si falla se
+// reintenta con espera creciente y, tras varias, se suelta la flecha y se avisa.
 const DRIVE_SEND_MS = 150;
+const DRIVE_TIMEOUT_MS = 700;
+const DRIVE_MAX_FAILS = 3;
+const DRIVE_BACKOFF_MS = 150;
 const DRIVE_TURN_RPS = 0.5;
 const DRIVE_MAP_MS = 400;
 
 const DRIVE_CAMERA_MS = 250;
-const dui = { cmd: null, timer: null, sending: false, blocked: null, mode: "camera", cameraBusy: false };
+const dui = { cmd: null, timer: null, sending: false, stopAfterSend: false, fails: 0, retryAt: 0, blocked: null, mode: "camera", cameraBusy: false };
 
 // Dos formas de manejar: "camera" (sin mapa, se ve lo que ve el robot) y "map"
 // (con un mapa cargado y el robot ubicado, se ve el mapa en tiempo real).
@@ -64,11 +70,16 @@ function driveFeedback(text, kind) {
   el.className = "feedback " + (kind || "");
 }
 
-function driveChecks() {
+function driveSensorsReady() {
   const s = state.status || {};
+  return !!s.demo || (!!s.lidar_ready && s.battery_raw != null && s.battery_raw >= (s.minimum_battery_mv || 10230));
+}
+
+function driveChecks() {
   return [
+    ["Conexión con el robot", !!state.status],
     ...(dui.mode === "map" ? [["Mapa cargado y robot ubicado", driveMapReady()]] : []),
-    ["LiDAR y batería listos", !!s.demo || (!!s.lidar_ready && s.battery_raw != null && s.battery_raw >= (s.minimum_battery_mv || 10230))],
+    ["LiDAR y batería listos", driveSensorsReady()],
     ["PIN de adulto", adultTokenValid()],
     ["Adulto confirmó", $("drive-confirm").checked],
   ];
@@ -79,7 +90,8 @@ function driveMapReady() {
 }
 
 function driveReady() {
-  return adultTokenValid() && $("drive-confirm").checked && (dui.mode === "camera" || driveMapReady());
+  return !!state.status && driveSensorsReady() && adultTokenValid() && $("drive-confirm").checked
+    && (dui.mode === "camera" || driveMapReady());
 }
 
 function renderDrive() {
@@ -107,7 +119,10 @@ function renderDrive() {
   hud.classList.toggle("near", s.front_clearance_m != null && s.front_clearance_m < 0.45);
   $("drive-front").textContent = cm(s.front_clearance_m);
   $("drive-rear").textContent = cm(s.rear_clearance_m);
-  $("drive-lidar").textContent = s.lidar_ready || s.demo ? "✅ Leyendo" : "❌ Apagado";
+  $("drive-lidar").textContent = !state.status ? "❓ Sin dato" : s.lidar_ready ? "✅ Leyendo" : "❌ Sin señal";
+  const link = $("drive-link");
+  link.textContent = state.status ? "🟢 Conectado" : "🔴 Desconectado";
+  link.className = "chip " + (state.status ? "chip-ready" : "chip-stop");
   const left = Math.max(0, Math.round((mui.adultExpires - Date.now()) / 1000));
   $("drive-adult-status").textContent = adultTokenValid()
     ? "🔓 Desbloqueado por " + formatTime(left) + "." : "🔒 Bloqueado. El desbloqueo dura 30 minutos.";
@@ -115,7 +130,7 @@ function renderDrive() {
 }
 
 async function sendDrive() {
-  if (!dui.cmd || dui.sending) return;
+  if (!dui.cmd || dui.sending || Date.now() < dui.retryAt) return;
   dui.sending = true;
   const speed = +$("drive-speed").value;
   const cmd = dui.cmd;
@@ -124,20 +139,49 @@ async function sendDrive() {
       token: mui.adultToken,
       linear_mps: +(cmd.linear * speed).toFixed(3),
       angular_rps: cmd.angular * DRIVE_TURN_RPS,
-    });
+    }, { timeoutMs: DRIVE_TIMEOUT_MS, allowDuplicate: true });
+    dui.fails = 0;
+    dui.retryAt = 0;
     if (dui.cmd !== cmd) return;  // ya se soltó la flecha
     dui.blocked = result.blocked ? { reason: result.blocked, linear: cmd.linear } : null;
     if (result.blocked) driveFeedback("⛔ " + result.blocked + ". Prueba otra dirección.", "bad");
     else driveFeedback("🚗 Manejando…", "good");
   } catch (e) {
-    // Mientras el puente termina el paso anterior responde "ya se está moviendo".
-    if (!/ya se está moviendo/.test(e.message)) {
-      driveFeedback("❌ " + e.message, "bad");
-      releaseDrive();
-    }
+    if (dui.cmd === cmd) handleDriveError(e);
   } finally {
     dui.sending = false;
+    // El paro salió con esta orden aún en camino: pudo llegar después y reactivar
+    // el movimiento, así que se repite ahora que ya terminó.
+    if (dui.stopAfterSend) {
+      dui.stopAfterSend = false;
+      sendStop();
+    }
   }
+}
+
+function handleDriveError(e) {
+  // Mientras el puente termina el paso anterior responde "ya se está moviendo".
+  if (/ya se está moviendo/.test(e.message)) return;
+  if (!e.unreachable) {
+    driveFeedback("❌ " + e.message, "bad");
+    releaseDrive();
+    return;
+  }
+  dui.fails += 1;
+  if (dui.fails >= DRIVE_MAX_FAILS) {
+    driveFeedback("📡 Se perdió la conexión. El robot se frena solo; vuelve a intentarlo.", "bad");
+    dui.blocked = { reason: "sin conexión", linear: 0 };
+    releaseDrive();
+    return;
+  }
+  dui.retryAt = Date.now() + DRIVE_BACKOFF_MS * 2 ** dui.fails;
+  driveFeedback("📡 Conexión lenta, reintentando…", "warn");
+}
+
+function sendStop() {
+  robotStop().catch(() => {
+    driveFeedback("⚠️ No pude confirmar el paro. Usa el interruptor físico.", "bad");
+  });
 }
 
 function pressDrive(button) {
@@ -147,6 +191,8 @@ function pressDrive(button) {
     return;
   }
   dui.blocked = null;
+  dui.fails = 0;
+  dui.retryAt = 0;
   dui.cmd = { linear: +button.dataset.linear, angular: +button.dataset.angular };
   button.classList.add("pressed");
   sendDrive();
@@ -160,7 +206,8 @@ function releaseDrive() {
   clearInterval(dui.timer);
   dui.timer = null;
   document.querySelectorAll("#dpad .drive-btn").forEach((b) => b.classList.remove("pressed"));
-  api("/api/stop", { method: "POST" }).catch(() => {});
+  if (dui.sending) dui.stopAfterSend = true;
+  sendStop();
   if (!dui.blocked) driveFeedback("✋ Detenido.");
   renderDrive();
 }
@@ -177,8 +224,32 @@ document.querySelectorAll("#dpad .drive-btn[data-linear]").forEach((button) => {
 
 $("drive-stop").addEventListener("click", () => {
   releaseDrive();
-  api("/api/stop", { method: "POST" }).catch(() => {});
+  sendStop();
   driveFeedback("✋ Detenido.");
+});
+
+// ALTO también suelta la flecha, para que no se sigan mandando órdenes de manejo.
+const driveBeforeEmergency = onEmergencyStop;
+onEmergencyStop = function () {
+  driveBeforeEmergency();
+  releaseDrive();
+};
+
+// Se perdió la conexión: se suelta la flecha aunque el dedo siga encima.
+const previousConnectionLost = onConnectionLost;
+onConnectionLost = function () {
+  previousConnectionLost();
+  if (dui.cmd) {
+    driveFeedback("📡 Se perdió la conexión. El robot se frena solo; vuelve a intentarlo.", "bad");
+    dui.blocked = { reason: "sin conexión", linear: 0 };
+    releaseDrive();
+  }
+};
+
+// Al cerrar la pestaña no da tiempo de reintentar: keepalive deja salir el último paro.
+window.addEventListener("pagehide", () => {
+  if (!dui.cmd || robotLink.mode === "browser-demo") return;
+  fetch(robotLink.base + "/api/stop", { method: "POST", keepalive: true }).catch(() => {});
 });
 
 const DRIVE_KEYS = { ArrowUp: [1, 0], ArrowDown: [-1, 0], ArrowLeft: [0, 1], ArrowRight: [0, -1] };

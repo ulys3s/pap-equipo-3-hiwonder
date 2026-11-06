@@ -29,20 +29,14 @@ def generate_launch_description():
         ),
         include(camera),
         include(lidar),
-        # The Hiwonder SLLIDAR node can finish initializing while leaving the
-        # scanner motor in standby.  Start it after the driver has had time to
-        # create /start_motor so a cold boot produces /scan without a manual
-        # terminal command.  timeout prevents a missing/disconnected LiDAR
-        # from leaving an extra process waiting forever.
+        # El nodo SLLIDAR de HiWonder puede terminar de iniciar con el motor en
+        # espera, o fallar con "Can not start scan: 80008002" y no reintentar.
+        # Este ayudante insiste hasta que /scan_raw publique y termina solo.
         TimerAction(
             period=8.0,
             actions=[
                 ExecuteProcess(
-                    cmd=[
-                        "/usr/bin/timeout", "30",
-                        "/opt/ros/humble/bin/ros2", "service", "call",
-                        "/start_motor", "std_srvs/srv/Empty", "{}",
-                    ],
+                    cmd=["/bin/bash", "/opt/pap-robot/pap-lidar-start.sh"],
                     output="screen",
                 ),
             ],

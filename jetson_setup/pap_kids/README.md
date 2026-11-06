@@ -53,6 +53,20 @@ en modo demo: el navegador no deja que una página https llame al robot por http
 El robot queda armado desde que enciende (`PAP_AUTO_ARM_ON_BOOT=1`), así que la
 app ya no lo pregunta; el desbloqueo de adulto dura 30 minutos.
 
+## Qué falta validar en el robot real
+
+La app marca con ⚠️ **No validado en robot real** lo que todavía no se ha probado
+físicamente. Quita el aviso de `web/index.html` sólo cuando se haya probado con el
+robot en el piso:
+
+- Misiones reales (Mi misión).
+- Crear mapa y Mapear automático (Crear mapa, Mapas).
+- Ubicar robot y recorrer rutas (Rutas).
+- Manejar sin mapa y el freno del LiDAR a 30 cm (Manejar).
+
+La batería y el LiDAR sólo muestran lecturas recientes. Sin datos dicen *Sin señal*,
+y sin conexión con el robot, *Desconocida* / *Desconocido*.
+
 ## Misión real
 
 En **Mi misión**, **🚀 Iniciar en el robot** manda los mismos tramos que la

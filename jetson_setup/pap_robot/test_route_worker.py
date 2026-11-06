@@ -105,6 +105,66 @@ def wait_until_idle(robot, timeout=20.0):
     return robot.route_result
 
 
+class RampTest(unittest.TestCase):
+    def test_acelera_por_pasos_sin_pasarse(self):
+        self.assertAlmostEqual(jb.ramp_toward(0.0, 0.15, 0.024), 0.024)
+        self.assertAlmostEqual(jb.ramp_toward(0.14, 0.15, 0.024), 0.15)
+        self.assertAlmostEqual(jb.ramp_toward(0.0, -0.15, 0.024), -0.024)
+
+    def test_frenar_es_inmediato(self):
+        self.assertEqual(jb.ramp_toward(0.15, 0.0, 0.024), 0.0)
+        self.assertEqual(jb.ramp_toward(0.15, 0.05, 0.024), 0.05)
+
+    def test_cambiar_de_sentido_pasa_por_cero(self):
+        self.assertEqual(jb.ramp_toward(0.15, -0.15, 0.024), 0.0)
+        self.assertAlmostEqual(jb.ramp_toward(0.0, -0.15, 0.024), -0.024)
+
+
+class CameraThrottleTest(unittest.TestCase):
+    def test_no_procesa_cuadros_de_mas(self):
+        robot = FakeRobot.__new__(FakeRobot)
+        robot.state_lock = threading.RLock()
+        robot.rgb, robot.rgb_encoding, robot.rgb_time = None, None, 0.0
+        msg = types.SimpleNamespace(encoding="bgr8", height=2, width=2, step=6, data=bytes(12))
+        with mock.patch.object(jb.cv2, "cvtColor"):
+            robot._on_rgb(msg)
+            first = robot.rgb
+            self.assertIsNotNone(first)
+            robot._on_rgb(msg)
+            self.assertIs(robot.rgb, first)
+            robot.rgb_time -= jb.CAMERA_PROCESS_PERIOD_S + 0.01
+            robot._on_rgb(msg)
+            self.assertIsNot(robot.rgb, first)
+
+
+class BatteryFreshnessTest(unittest.TestCase):
+    def robot(self):
+        robot = FakeRobot.__new__(FakeRobot)
+        robot.state_lock = threading.RLock()
+        robot.battery_value_mv = None
+        robot.battery_time = 0.0
+        return robot
+
+    def test_sin_lectura_es_desconocida(self):
+        self.assertIsNone(self.robot().battery_mv)
+
+    def test_lectura_reciente_se_reporta(self):
+        robot = self.robot()
+        robot._on_battery(types.SimpleNamespace(data=11795))
+        self.assertEqual(robot.battery_mv, 11795)
+
+    def test_lectura_vieja_ya_no_se_reporta(self):
+        robot = self.robot()
+        robot._on_battery(types.SimpleNamespace(data=11795))
+        robot.battery_time -= jb.BATTERY_MAX_AGE_S + 1
+        self.assertIsNone(robot.battery_mv)
+
+    def test_lectura_vacia_se_ignora(self):
+        robot = self.robot()
+        robot._on_battery(types.SimpleNamespace(data=0))
+        self.assertIsNone(robot.battery_mv)
+
+
 class RouteWorkerTest(unittest.TestCase):
     def setUp(self):
         self.robot = FakeRobot()

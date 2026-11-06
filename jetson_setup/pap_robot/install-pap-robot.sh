@@ -23,6 +23,8 @@ install -m 0755 "$script_dir/jetauto_bridge.py" /opt/pap-robot/
 install -m 0644 "$script_dir/pap_navigation.py" /opt/pap-robot/
 install -m 0644 "$script_dir/pap_localization.launch.py" /opt/pap-robot/
 install -m 0755 "$script_dir/pap-mapping-mode.sh" /opt/pap-robot/
+install -m 0755 "$script_dir/pap-lidar-start.sh" /opt/pap-robot/
+install -m 0755 "$script_dir/pap-sensor-watchdog.sh" /opt/pap-robot/
 # Parámetros SLAM PAP: copia de los de HiWonder con menos recálculo del mapa y
 # más escaneos durante los giros. PAP_SLAM_PROFILE=original en el servicio revierte.
 hiwonder_slam=/home/ubuntu/ros2_ws/src/slam/config/slam.yaml
@@ -41,6 +43,7 @@ install -m 0644 "$script_dir/pap-robot-core.service" /etc/systemd/system/
 install -m 0644 "$script_dir/pap-yolo.service" /etc/systemd/system/
 install -m 0644 "$script_dir/pap-jetauto-bridge.service" /etc/systemd/system/
 install -m 0644 "$script_dir/pap-slam.service" /etc/systemd/system/
+install -m 0644 "$script_dir/pap-sensor-watchdog.service" /etc/systemd/system/
 install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot/maps
 install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot/captures
 install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot/routes
@@ -69,8 +72,8 @@ fi
 
 systemctl daemon-reload
 systemctl disable --now start_app_node.service || true
-systemctl enable pap-robot-core.service pap-yolo.service pap-jetauto-bridge.service pap-slam.service
+systemctl enable pap-robot-core.service pap-yolo.service pap-jetauto-bridge.service pap-slam.service pap-sensor-watchdog.service
 systemctl restart pap-robot-core.service
-systemctl start pap-yolo.service pap-slam.service pap-jetauto-bridge.service
+systemctl start pap-yolo.service pap-slam.service pap-jetauto-bridge.service pap-sensor-watchdog.service
 
 echo "Modo PAP instalado con cámara RGB-D Orbbec."

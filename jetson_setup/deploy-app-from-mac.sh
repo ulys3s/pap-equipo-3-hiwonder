@@ -1,13 +1,25 @@
 #!/usr/bin/env bash
-# Copia a la Jetson sólo la app PAP Kids y el puente del robot, y reinicia esos
-# dos servicios. No toca SLAM, EKF ni los mapas guardados. El robot no se mueve;
-# al reiniciar el puente se detiene y se vuelve a armar solo (PAP_AUTO_ARM_ON_BOOT).
+# Copia a la Jetson la app PAP Kids, el puente del robot y los ayudantes de
+# sensores, y reinicia esos servicios. No toca SLAM, EKF ni los mapas guardados.
+# El robot no se mueve; al reiniciar el puente se detiene y se vuelve a armar solo
+# (PAP_AUTO_ARM_ON_BOOT). El núcleo no se reinicia aquí: usa --with-core si
+# cambiaste pap_robot_core.launch.py o si el LiDAR no publica.
 #
 #   ./jetson_setup/deploy-app-from-mac.sh                 # Ethernet de la Mac
 #   ./jetson_setup/deploy-app-from-mac.sh ulisex@jetauto-pap   # Tailscale
+#   ./jetson_setup/deploy-app-from-mac.sh --with-core          # también el núcleo
 set -euo pipefail
 
+restart_core=""
+if [[ "${1:-}" == "--with-core" ]]; then
+  restart_core="sudo systemctl restart pap-robot-core"
+  shift
+fi
 host="${1:-ulisex@10.42.0.2}"
+scp_host="$host"
+if [[ "$host" == *:* ]]; then  # IPv6 (link-local cuando eth0 no tiene IPv4): scp la pide entre corchetes
+  scp_host="${host%%@*}@[${host#*@}]"
+fi
 key="${PAP_JETSON_KEY:-$HOME/.ssh/id_ed25519_jetson_pap}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 stage=/tmp/pap-deploy
@@ -16,16 +28,23 @@ ssh_opts=(-i "$key" -o ConnectTimeout=8)
 ssh "${ssh_opts[@]}" "$host" "rm -rf $stage && mkdir -p $stage/web"
 scp "${ssh_opts[@]}" -q \
   "$here/pap_robot/jetauto_bridge.py" "$here/pap_robot/pap_navigation.py" \
+  "$here/pap_robot/pap_robot_core.launch.py" "$here/pap_robot/pap-lidar-start.sh" \
+  "$here/pap_robot/pap-sensor-watchdog.sh" "$here/pap_robot/pap-sensor-watchdog.service" \
   "$here/pap_kids/pap_kids_server.py" "$here/pap_kids/mission_rules.py" "$here/pap_kids/ask_ai.py" \
-  "$host:$stage/"
-scp "${ssh_opts[@]}" -q "$here"/pap_kids/web/* "$host:$stage/web/"
+  "$scp_host:$stage/"
+scp "${ssh_opts[@]}" -q "$here"/pap_kids/web/* "$scp_host:$stage/web/"
 ssh -t "${ssh_opts[@]}" "$host" "set -e
   sudo install -m 0755 $stage/jetauto_bridge.py /opt/pap-robot/
-  sudo install -m 0644 $stage/pap_navigation.py /opt/pap-robot/
+  sudo install -m 0644 $stage/pap_navigation.py $stage/pap_robot_core.launch.py /opt/pap-robot/
+  sudo install -m 0755 $stage/pap-lidar-start.sh $stage/pap-sensor-watchdog.sh /opt/pap-robot/
+  sudo install -m 0644 $stage/pap-sensor-watchdog.service /etc/systemd/system/
   sudo install -m 0755 $stage/pap_kids_server.py /opt/pap-kids/
   sudo install -m 0644 $stage/mission_rules.py $stage/ask_ai.py /opt/pap-kids/
   sudo install -m 0644 $stage/web/* /opt/pap-kids/web/
+  sudo systemctl daemon-reload
+  $restart_core
   sudo systemctl restart pap-jetauto-bridge pap-kids
+  sudo systemctl enable --now pap-sensor-watchdog
   rm -rf $stage
   sleep 6
   curl -s -m 5 127.0.0.1:8080/config.json && echo && echo 'Listo: recarga la app en el navegador.'"

@@ -62,8 +62,8 @@ async function setNavMode(mode, map, onWait) {
   return nav;
 }
 
-async function postJson(path, body) {
-  return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+async function postJson(path, body, options = {}) {
+  return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...options });
 }
 
 // --- Mapas guardados -----------------------------------------------------------

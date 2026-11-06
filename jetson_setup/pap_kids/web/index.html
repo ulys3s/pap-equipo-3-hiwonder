@@ -24,7 +24,8 @@
       </div>
     </div>
     <div class="vitals">
-      <div class="pill" title="Batería"><span aria-hidden="true">🔋</span> <span id="battery">--</span></div>
+      <div class="pill" id="battery-pill" title="Batería medida por el robot ahora"><span aria-hidden="true">🔋</span> <span id="battery">Desconocida</span></div>
+      <div class="pill" id="lidar-pill" title="LiDAR: ¿llegan mediciones ahora?"><span aria-hidden="true">🔦</span> LiDAR: <span id="lidar">Desconocido</span></div>
       <div class="pill" title="Estrellas ganadas"><span aria-hidden="true">⭐</span> <span id="stars">0</span></div>
       <span id="demo-badge" class="demo" hidden>Modo demo</span>
       <button id="connect-open" class="pill pill-button" type="button" title="Conexión con el robot">📡 <span id="robot-address">…</span></button>
@@ -47,11 +48,11 @@
 
   <nav class="tabs" role="tablist">
     <button role="tab" class="tab active" data-tab="map">🗺️ Recorrido</button>
-    <button role="tab" class="tab" data-tab="create">🛰️ Crear mapa</button>
-    <button role="tab" class="tab" data-tab="maps">🗂️ Mapas</button>
-    <button role="tab" class="tab" data-tab="mission">🧭 Mi misión</button>
-    <button role="tab" class="tab" data-tab="routes">🛣️ Rutas</button>
-    <button role="tab" class="tab" data-tab="drive">🕹️ Manejar</button>
+    <button role="tab" class="tab" data-tab="create" title="Todavía no validado en el robot real">🛰️ Crear mapa <span class="tab-warn" aria-label="no validado">⚠️</span></button>
+    <button role="tab" class="tab" data-tab="maps" title="Todavía no validado en el robot real">🗂️ Mapas <span class="tab-warn" aria-label="no validado">⚠️</span></button>
+    <button role="tab" class="tab" data-tab="mission" title="Todavía no validado en el robot real">🧭 Mi misión <span class="tab-warn" aria-label="no validado">⚠️</span></button>
+    <button role="tab" class="tab" data-tab="routes" title="Todavía no validado en el robot real">🛣️ Rutas <span class="tab-warn" aria-label="no validado">⚠️</span></button>
+    <button role="tab" class="tab" data-tab="drive" title="Todavía no validado en el robot real">🕹️ Manejar <span class="tab-warn" aria-label="no validado">⚠️</span></button>
     <button role="tab" class="tab" data-tab="eyes">👀 Ojos</button>
     <button role="tab" class="tab" data-tab="challenges">🎯 Retos</button>
     <button role="tab" class="tab" data-tab="learn">📚 Aprende</button>
@@ -103,6 +104,7 @@
     </section>
 
     <section id="tab-create" class="panel">
+      <p class="not-validated" role="note">⚠️ <strong>No validado en robot real.</strong> Crear mapa automático todavía no se ha probado físicamente. Hazlo con un adulto junto al interruptor.</p>
       <div class="mission-bar">
         <span id="create-chip" class="chip chip-edit">💤 Listo para mapear</span>
       </div>
@@ -159,6 +161,7 @@
     </section>
 
     <section id="tab-maps" class="panel">
+      <p class="not-validated" role="note">⚠️ <strong>No validado en robot real.</strong> Mapear automático y usar un mapa en el robot todavía no se han probado físicamente. Ver los mapas guardados sí es seguro.</p>
       <div class="mission-bar">
         <span id="maps-mode-chip" class="chip chip-edit">🧭 Mapeando (SLAM)</span>
         <span id="maps-explore-chip" class="chip chip-edit">💤 Sin mapeo automático</span>
@@ -232,6 +235,7 @@
     </section>
 
     <section id="tab-mission" class="panel">
+      <p class="not-validated" role="note">⚠️ <strong>No validado en robot real.</strong> Las misiones en el robot todavía no se han probado físicamente. La simulación no mueve nada.</p>
       <div class="mission-bar">
         <span id="mission-mode" class="chip chip-sim">🧪 Simulación</span>
         <span id="mission-state" class="chip chip-edit">✏️ Editando</span>
@@ -328,6 +332,7 @@
     </section>
 
     <section id="tab-routes" class="panel">
+      <p class="not-validated" role="note">⚠️ <strong>No validado en robot real.</strong> Ubicar robot y recorrer rutas todavía no se han probado físicamente. Simular no mueve nada.</p>
       <div class="mission-bar">
         <span id="nav-mode-chip" class="chip chip-edit">🧭 Mapeando (SLAM)</span>
         <span id="nav-loc-chip" class="chip chip-stop">❓ Robot sin ubicar</span>
@@ -412,7 +417,9 @@
     </section>
 
     <section id="tab-drive" class="panel">
+      <p class="not-validated" role="note">⚠️ <strong>No validado en robot real.</strong> Manejar sin mapa y el freno del LiDAR a 30 cm todavía no se han probado con el robot en movimiento. Prueba a baja velocidad, con un adulto junto al interruptor.</p>
       <div class="mission-bar">
+        <span id="drive-link" class="chip chip-stop">🔴 Desconectado</span>
         <span id="drive-chip" class="chip chip-locked">🔒 Bloqueado</span>
         <span id="drive-map-chip" class="chip chip-edit">📡 Solo sensores (sin mapa)</span>
       </div>
@@ -602,7 +609,7 @@
         </article>
         <article class="card learn">
           <h2>🛡️ Seguridad primero</h2>
-          <p>El robot se detiene solo si algo está a menos de 30 cm al frente, y el botón ALTO lo frena siempre. Moverse requiere permiso de un adulto.</p>
+          <p>El robot está programado para detenerse si algo está a menos de 30 cm al frente, y el botón ALTO lo frena. Moverse requiere permiso de un adulto. <strong>Este freno todavía no se ha comprobado con el robot real en movimiento.</strong></p>
         </article>
       </div>
     </section>

@@ -56,6 +56,10 @@ MIN_MOTION_BATTERY_MV = BATTERY_EMPTY_MV + (
     (BATTERY_FULL_MV - BATTERY_EMPTY_MV) * BATTERY_MIN_PERCENT // 100
 )
 MIN_INSPECTION_BATTERY_MV = MIN_MOTION_BATTERY_MV
+# El controlador publica el voltaje periódicamente. Si deja de hacerlo (por ejemplo,
+# el USB se reconecta y su hilo de lectura muere), el último valor ya no es verdad.
+BATTERY_MAX_AGE_S = 10.0
+BATTERY_MIN_PLAUSIBLE_MV = 5000  # una batería 3S nunca baja de aquí: es una lectura vacía
 MAP_DIRECTORY = "/var/lib/pap-robot/maps"
 CAPTURE_DIRECTORY = "/var/lib/pap-robot/captures"
 MATLAB_VIEWER_PATH = "/opt/pap-robot/pap_slam2_viewer.m"
@@ -77,6 +81,13 @@ DRIVE_MAX_LINEAR_MPS = 0.15
 DRIVE_MAX_ANGULAR_RPS = 0.60
 DRIVE_COMMAND_TTL_S = 0.45      # sin una orden nueva en este tiempo, el robot se detiene
 DRIVE_PERIOD_S = 0.08
+# Arranque suave al manejar: evita el pico de corriente de ir de 0 a tope de golpe.
+# Sólo limita la orden que pide más velocidad; frenar sigue siendo inmediato.
+DRIVE_LINEAR_ACCEL_MPS2 = 0.30
+DRIVE_ANGULAR_ACCEL_RPS2 = 1.50
+# La cámara publica a 30 fps; la app la pide a 4 fps como máximo. Procesar de más
+# gasta CPU y batería todo el tiempo aunque nadie la esté viendo.
+CAMERA_PROCESS_PERIOD_S = 0.2
 NAV_MODE_WAIT_S = 75.0           # la app espera esto y luego sigue consultando /nav/status
 MAP_PREVIEW_MAX_PX = 1200
 EXPLORE_MIN_SECONDS = 60
@@ -119,6 +130,13 @@ AUTO_ARM_ON_BOOT = os.environ.get("PAP_AUTO_ARM_ON_BOOT", "0").strip().lower() i
 RESET_SLAM_ON_EXPLORE = os.environ.get(
     "PAP_RESET_SLAM_ON_EXPLORE", "1"
 ).strip().lower() in ("1", "true", "yes", "on")
+
+
+def ramp_toward(current, target, max_step):
+    """Siguiente orden hacia target: subir es gradual; bajar o frenar, inmediato."""
+    if target * current < 0 or abs(target) <= abs(current):
+        return target if target * current >= 0 else 0.0
+    return math.copysign(min(abs(target), abs(current) + max_step), target)
 
 
 def clamp(value, low, high):
@@ -174,7 +192,8 @@ class JetAutoBridge(Node):
         self.rgb = None
         self.rgb_encoding = None
         self.rgb_time = 0.0
-        self.battery_mv = None
+        self.battery_value_mv = None
+        self.battery_time = 0.0
         self.objects = []
         self.objects_seq = 0
         self.objects_time = 0.0
@@ -270,6 +289,9 @@ class JetAutoBridge(Node):
 
     def _on_rgb(self, msg):
         """Keep the newest RGB frame as BGR without requiring cv_bridge."""
+        now = time.monotonic()
+        if now - self.rgb_time < CAMERA_PROCESS_PERIOD_S:
+            return
         try:
             encoding = msg.encoding.lower()
             channels = {
@@ -294,17 +316,35 @@ class JetAutoBridge(Node):
             else:
                 image = pixels.copy()
             with self.state_lock:
-                self.rgb = image.copy()
+                self.rgb = image
                 self.rgb_encoding = msg.encoding
-                self.rgb_time = time.monotonic()
+                self.rgb_time = now
         except Exception as exc:
             self.get_logger().warning("No se pudo leer imagen RGB: %s" % exc)
 
     def _on_battery(self, msg):
+        value = int(msg.data)
+        if value < BATTERY_MIN_PLAUSIBLE_MV:
+            return
         with self.state_lock:
-            self.battery_mv = int(msg.data)
+            self.battery_value_mv = value
+            self.battery_time = time.monotonic()
+
+    @property
+    def battery_mv(self):
+        """Voltaje en mV, o None si no hay una lectura reciente."""
+        if not self._fresh(self.battery_time, BATTERY_MAX_AGE_S):
+            return None
+        return self.battery_value_mv
+
+    @staticmethod
+    def _age_s(timestamp):
+        return None if timestamp <= 0 else round(time.monotonic() - timestamp, 1)
 
     def _on_depth(self, msg):
+        now = time.monotonic()
+        if now - self.depth_time < CAMERA_PROCESS_PERIOD_S:
+            return
         try:
             if msg.encoding in ("16UC1", "mono16"):
                 image = np.frombuffer(msg.data, dtype=np.uint16).reshape(msg.height, msg.width)
@@ -316,7 +356,7 @@ class JetAutoBridge(Node):
                 return
             with self.state_lock:
                 self.depth = (image.copy(), scale)
-                self.depth_time = time.monotonic()
+                self.depth_time = now
         except Exception as exc:
             self.get_logger().warning("No se pudo leer profundidad: %s" % exc)
 
@@ -566,6 +606,7 @@ class JetAutoBridge(Node):
                 "odom_ready": self._fresh(self.odom_time),
                 "motion_odom_ready": self._fresh(self.motion_odom_time),
                 "lidar_ready": self._fresh(self.scan_time),
+                "lidar_age_s": self._age_s(self.scan_time),
                 "camera_ready": self._fresh(self.rgb_time),
                 "camera_encoding": self.rgb_encoding,
                 "camera_size": None if self.rgb is None else [int(self.rgb.shape[1]), int(self.rgb.shape[0])],
@@ -574,6 +615,8 @@ class JetAutoBridge(Node):
                 "point_cloud_points": len(self.cloud_voxels),
                 "map_ready": self._map_fresh(10.0),
                 "battery_raw": self.battery_mv,
+                "battery_ready": self.battery_mv is not None,
+                "battery_age_s": self._age_s(self.battery_time),
                 "front_clearance_m": self._nearest(1),
                 "rear_clearance_m": self._nearest(-1),
                 "surround_clearance_m": self._minimum_clearance(),
@@ -788,6 +831,7 @@ class JetAutoBridge(Node):
         reason = "conducción manual terminada"
         with self.state_lock:
             generation = self.stop_generation
+        sent_linear = sent_angular = 0.0
         try:
             while True:
                 with self.state_lock:
@@ -804,7 +848,9 @@ class JetAutoBridge(Node):
                         self.drive_block_reason = block
                     reason = block
                     break
-                self._publish(linear, angular)
+                sent_linear = ramp_toward(sent_linear, linear, DRIVE_LINEAR_ACCEL_MPS2 * DRIVE_PERIOD_S)
+                sent_angular = ramp_toward(sent_angular, angular, DRIVE_ANGULAR_ACCEL_RPS2 * DRIVE_PERIOD_S)
+                self._publish(sent_linear, sent_angular)
                 time.sleep(DRIVE_PERIOD_S)
         except Exception as exc:
             reason = str(exc)

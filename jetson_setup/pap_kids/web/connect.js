@@ -12,7 +12,11 @@ const ROBOT_CANDIDATES = [
 const PROBE_TIMEOUT_MS = 1800;
 const RECONNECT_MS = 15000;
 
-const robotLink = { base: "", mode: "connecting", demo: null, listeners: [] };
+const STOP_TIMEOUT_MS = 1200;
+const STOP_RETRY_MS = [200, 500, 1000, 2000]; // espera antes de cada reintento del paro
+
+// lost: ya hubo robot y dejó de responder. No se cae a la demo: mostraría datos falsos.
+const robotLink = { base: "", mode: "connecting", demo: null, lost: false, listeners: [] };
 
 function savedHost() {
   try { return localStorage.getItem("pap-kids-host") || ""; } catch (e) { return ""; }
@@ -62,17 +66,32 @@ async function discoverRobot() {
   const results = await Promise.all(candidates.map(async (base) => ({ base, config: await probe(base) })));
   const found = results.find((r) => r.config && !r.config.demo) || results.find((r) => r.config);
   if (found) return setMode(found.config.demo ? "server-demo" : "robot", found.base);
+  if (robotLink.lost) return;
   if (!robotLink.demo) robotLink.demo = new BrowserDemoRobot();
   setMode("browser-demo", "");
 }
 
 function startAutoConnect() {
   discoverRobot();
-  setInterval(() => { if (robotLink.mode === "browser-demo") discoverRobot(); }, RECONNECT_MS);
+  setInterval(() => { if (robotLink.mode === "browser-demo" || robotLink.lost) discoverRobot(); }, RECONNECT_MS);
 }
 
-async function robotFetchJson(path, options = {}) {
-  const { timeoutMs = 20000, ...fetchOptions } = options;
+// Una petición POST igual a otra todavía en camino no se repite (doble toque,
+// clic ansioso con la Wi-Fi lenta): las dos reciben la misma respuesta.
+const postsInFlight = new Map();
+
+function robotFetchJson(path, options = {}) {
+  const isPost = (options.method || "GET") === "POST";
+  if (!isPost || options.allowDuplicate) return sendRobotRequest(path, options);
+  const key = path + "|" + (options.body || "");
+  if (postsInFlight.has(key)) return postsInFlight.get(key);
+  const request = sendRobotRequest(path, options).finally(() => postsInFlight.delete(key));
+  postsInFlight.set(key, request);
+  return request;
+}
+
+async function sendRobotRequest(path, options) {
+  const { timeoutMs = 20000, allowDuplicate, ...fetchOptions } = options;
   if (robotLink.mode === "browser-demo") return robotLink.demo.handle(path, fetchOptions);
   // Sin límite, una petición colgada dejaba la página "ocupada" y los toques se perdían.
   const controller = new AbortController();
@@ -82,7 +101,9 @@ async function robotFetchJson(path, options = {}) {
     response = await fetch(robotLink.base + path, { cache: "no-store", ...fetchOptions, signal: controller.signal });
     data = await response.json().catch(() => ({}));
   } catch (e) {
-    throw new Error(e.name === "AbortError" ? "El robot tardó demasiado en responder." : "No pude hablar con el robot.");
+    const lost = new Error(e.name === "AbortError" ? "El robot tardó demasiado en responder." : "No pude hablar con el robot.");
+    lost.unreachable = true;
+    throw lost;
   } finally {
     clearTimeout(timer);
   }
@@ -90,9 +111,46 @@ async function robotFetchJson(path, options = {}) {
     const error = new Error(data.error || "Error " + response.status);
     error.data = data;
     error.status = response.status;
+    error.unreachable = response.status >= 502 && response.status <= 504; // la app responde, el puente no
     throw error;
   }
   return data;
+}
+
+// Paro fiable: reintenta con espera creciente hasta que el robot lo confirme. Si
+// ya hay uno en curso se manda otro al terminar, porque una orden de manejo pudo
+// haber llegado después. Sin red, el puente igual frena solo a los 0.45 s.
+const stopLink = { running: null, again: false };
+
+async function robotStopOnce() {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await robotFetchJson("/api/stop", { method: "POST", timeoutMs: STOP_TIMEOUT_MS, allowDuplicate: true });
+    } catch (e) {
+      if (attempt >= STOP_RETRY_MS.length) throw e;
+      await new Promise((resolve) => setTimeout(resolve, STOP_RETRY_MS[attempt]));
+    }
+  }
+}
+
+function robotStop() {
+  if (stopLink.running) {
+    stopLink.again = true;
+    return stopLink.running;
+  }
+  stopLink.running = (async () => {
+    try {
+      let result;
+      do {
+        stopLink.again = false;
+        result = await robotStopOnce();
+      } while (stopLink.again);
+      return result;
+    } finally {
+      stopLink.running = null;
+    }
+  })();
+  return stopLink.running;
 }
 
 function robotCameraUrl() {
