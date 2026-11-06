@@ -74,7 +74,8 @@ $("stop").addEventListener("click", async () => {
 // --- Estado -----------------------------------------------------------------
 function batteryPercent(status) {
   if (status.battery_raw == null) return null;
-  const empty = 10000, full = 12300;
+  if (status.battery_percent != null) return status.battery_percent;
+  const empty = 10900, full = 12500;
   return Math.max(0, Math.min(100, Math.round((status.battery_raw - empty) * 100 / (full - empty))));
 }
 
@@ -85,8 +86,8 @@ function vitalsText(status) {
   const pct = batteryPercent(status);
   const tag = status.demo ? " (demo)" : "";
   return {
-    battery: pct == null ? "Sin señal" : pct + " %" + tag,
-    batteryOk: pct != null,
+    battery: pct == null ? "Sin señal" : status.battery_locked ? "0 %: recárgala" : pct + " %" + tag,
+    batteryOk: pct != null && !status.battery_low && !status.battery_locked,
     lidar: status.lidar_ready ? (status.demo ? "Simulado" : "Leyendo") : "Sin señal",
     lidarOk: !!status.lidar_ready,
   };
@@ -107,10 +108,12 @@ function connectionText(status) {
   const missing = [];
   if (!status.lidar_ready) missing.push("LiDAR");
   if (status.battery_raw == null) missing.push("batería");
+  if (status.battery_locked) return "Batería vacía: recárgala para volver a moverte";
   return missing.length ? "Robot conectado, sin señal de " + missing.join(" ni ") : "Robot conectado";
 }
 
 let statusMisses = 0;
+let lowBatteryWarned = false;
 async function pollStatus() {
   try {
     const status = await api("/api/status", { timeoutMs: STATUS_TIMEOUT_MS });
@@ -118,8 +121,10 @@ async function pollStatus() {
     robotLink.lost = false;
     state.status = status;
     $("connection").textContent = connectionText(status);
-    $("connection").className = "connection " + (status.demo || (status.lidar_ready && status.battery_raw != null) ? "ok" : "warn");
+    $("connection").className = "connection " + (status.demo || (status.lidar_ready && status.battery_raw != null && !status.battery_low) ? "ok" : "warn");
     renderVitals(status);
+    if (status.battery_low && !lowBatteryWarned) toast("🔋 Batería baja: carga pronto el robot.");
+    lowBatteryWarned = !!status.battery_low;
   } catch (e) {
     // Un tropiezo de la Wi-Fi no es perder al robot: se avisa tras varios seguidos.
     statusMisses += 1;

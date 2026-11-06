@@ -64,7 +64,7 @@ No se concedieron permisos `sudo` al bot.
 La orden `inspección` ejecuta una inspección **local** de cuatro orientaciones,
 vuelve al rumbo inicial, consulta YOLO y guarda el mapa. No equivale todavía a
 explorar autónomamente todo un cuarto. Exige armado presencial, LIDAR y
-odometría recientes, 20 cm libres alrededor y más de 10 % de batería estimada.
+odometría recientes, 20 cm libres alrededor y más de 10.9 V de batería.
 `/stop`, `alto`
 o `detente` pueden cancelarla.
 
@@ -76,9 +76,11 @@ puede abrirse con MeshLab o CloudCompare.
 ## Batería
 
 HiWonder especifica una batería de 11.1 V/6000 mAh, aproximadamente 12.3 V al
-terminar la carga y alarma debajo de 10 V. El porcentaje mostrado es una
-estimación lineal entre 10.0 y 12.3 V; bajo carga puede variar y no sustituye un
-medidor de estado de carga.
+terminar la carga y alarma debajo de 10 V. El equipo definió 12.5 V como 100 % y
+10.9 V como 0 % (`PAP_BATTERY_FULL_MV`, `PAP_BATTERY_EMPTY_MV`). El porcentaje es
+una estimación lineal con el voltaje promediado 5 s; no sustituye un medidor de
+estado de carga. Por debajo de 10.9 V se bloquea el movimiento hasta recuperar
+11.1 V, pero la Jetson sigue consumiendo: hay que cargar o apagar el robot.
 
 ## Cámara
 

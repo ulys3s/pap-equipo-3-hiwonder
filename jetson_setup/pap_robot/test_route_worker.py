@@ -254,26 +254,67 @@ class BatteryFreshnessTest(unittest.TestCase):
         robot.state_lock = threading.RLock()
         robot.battery_value_mv = None
         robot.battery_time = 0.0
+        robot.battery_samples = jb.deque()
+        robot.battery_locked = False
         return robot
+
+    def read(self, robot, *values):
+        for value in values:
+            robot._on_battery(types.SimpleNamespace(data=value))
 
     def test_sin_lectura_es_desconocida(self):
         self.assertIsNone(self.robot().battery_mv)
+        self.assertIsNone(jb.battery_percent(None))
 
     def test_lectura_reciente_se_reporta(self):
         robot = self.robot()
-        robot._on_battery(types.SimpleNamespace(data=11795))
+        self.read(robot, 11795)
         self.assertEqual(robot.battery_mv, 11795)
 
     def test_lectura_vieja_ya_no_se_reporta(self):
         robot = self.robot()
-        robot._on_battery(types.SimpleNamespace(data=11795))
+        self.read(robot, 11795)
         robot.battery_time -= jb.BATTERY_MAX_AGE_S + 1
         self.assertIsNone(robot.battery_mv)
 
     def test_lectura_vacia_se_ignora(self):
         robot = self.robot()
-        robot._on_battery(types.SimpleNamespace(data=0))
+        self.read(robot, 0)
         self.assertIsNone(robot.battery_mv)
+
+    def test_escala_de_porcentaje(self):
+        self.assertEqual(jb.battery_percent(12500), 100)
+        self.assertEqual(jb.battery_percent(13000), 100)
+        self.assertEqual(jb.battery_percent(11700), 50)
+        self.assertEqual(jb.battery_percent(10900), 0)
+        self.assertEqual(jb.battery_percent(10000), 0)
+
+    def test_bloqueada_impide_moverse(self):
+        robot = self.robot()
+        now = time.monotonic()
+        robot.odom_time = robot.motion_odom_time = robot.scan_time = now
+        robot._is_armed = lambda: True
+        self.read(robot, 11200)
+        jb.JetAutoBridge._motion_precheck(robot)
+        robot.battery_locked = True
+        with self.assertRaisesRegex(RuntimeError, "recárgala"):
+            jb.JetAutoBridge._motion_precheck(robot)
+
+    def test_una_caida_breve_no_bloquea(self):
+        robot = self.robot()
+        self.read(robot, 11200, 11200, 11200, 10500)
+        self.assertFalse(robot.battery_locked)
+
+    def test_bajo_el_limite_bloquea_y_el_rebote_no_desbloquea(self):
+        robot = self.robot()
+        self.read(robot, 10800, 10800)
+        self.assertTrue(robot.battery_locked)
+        robot.battery_samples.clear()
+        self.read(robot, 11000)
+        self.assertTrue(robot.battery_locked)
+        robot.battery_samples.clear()
+        self.read(robot, 12400)
+        self.assertFalse(robot.battery_locked)
 
 
 class RouteWorkerTest(unittest.TestCase):

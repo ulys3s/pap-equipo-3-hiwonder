@@ -530,7 +530,7 @@ function routeChecks() {
     ["Robot ubicado en el mapa", !!(nav.localized && nav.map === rui.selected)],
     ["Ruta válida", rui.route.length > 1 && !rui.problem],
     ["La ruta empieza en el robot (≤ 60 cm)", nearStart],
-    ["LiDAR y batería listos", !!status.lidar_ready && status.battery_raw != null && status.battery_raw >= (status.minimum_battery_mv || 10230)],
+    ["LiDAR y batería listos", !!status.lidar_ready && status.battery_raw != null && status.battery_raw >= (status.minimum_battery_mv || 10900) && !status.battery_locked],
     ["PIN de adulto", adultTokenValid()],
     ["Adulto confirmó", $("route-confirm").checked],
   ];

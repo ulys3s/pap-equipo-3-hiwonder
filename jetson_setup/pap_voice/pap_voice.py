@@ -250,7 +250,7 @@ class VoiceAssistant:
         raw_battery = data.get("battery_raw")
         if raw_battery is not None:
             volts = raw_battery / 1000.0 if raw_battery > 100 else float(raw_battery)
-            percentage = round(max(0.0, min(100.0, (volts - 10.0) / 2.3 * 100.0)))
+            percentage = round(max(0.0, min(100.0, (volts - 10.9) / 1.6 * 100.0)))
             parts.append(f"La batería marca {volts:.2f} voltios, aproximadamente {percentage} por ciento.")
         parts.append("La odometría está " + ("lista" if data.get("odom_ready") else "no disponible") + ".")
         parts.append("El lidar está " + ("listo" if data.get("lidar_ready") else "apagado o no disponible") + ".")
