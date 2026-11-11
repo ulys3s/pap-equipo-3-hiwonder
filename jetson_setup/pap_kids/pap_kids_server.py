@@ -326,8 +326,12 @@ class DemoRobot:
 REAL_MISSIONS_ENABLED = os.environ.get("PAP_KIDS_REAL_MISSIONS", "1").strip().lower() not in ("0", "false", "no")
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 # Mapeo automático desde la app: duraciones fijas y distancia tope del puente.
-EXPLORE_DURATIONS_S = (120, 300, 600)
-EXPLORE_MAX_DISTANCE_M = 25.0
+EXPLORE_DURATIONS_S = (120, 300, 600, 900, 1200, 1800)  # 2 a 30 min
+
+
+def explore_max_distance_m(duration_s):
+    """Tope de recorrido del mapeo: 25 m cada 5 min (nunca menos de 25 m)."""
+    return max(25.0, duration_s / 12.0)
 MAP_LABEL_MAX = 40
 
 
@@ -724,7 +728,7 @@ class KidsHandler(BaseHTTPRequestHandler):
                 return self._send(400, {"ok": False, "error": "Escribe un nombre para el mapa (letras o números)."})
             if robot:
                 return self._send(409, {"ok": False, "error": "Robot simulado: el mapeo automático sólo corre en el robot."})
-            payload = {"duration_s": duration, "max_distance_m": EXPLORE_MAX_DISTANCE_M, "fresh": body.get("fresh", True)}
+            payload = {"duration_s": duration, "max_distance_m": explore_max_distance_m(duration), "fresh": body.get("fresh", True)}
             if name:
                 payload["name"] = name
             return self._bridge_post("/explore/start", payload, 30.0)
