@@ -241,10 +241,10 @@ function driveSensorsReady() {
 function driveChecks() {
   return [
     ["Conexión con el robot", !!state.status],
-    ...(dui.mode === "map" ? [["Mapa cargado y robot ubicado", driveMapReady()]] : []),
-    ["LiDAR y batería listos", driveSensorsReady()],
-    ["PIN de adulto", adultTokenValid()],
-    ["Adulto confirmó", $("drive-confirm").checked],
+    ...(dui.mode === "map" ? [["Mapa cargado y el robot sabe dónde está", driveMapReady()]] : []),
+    ["Sensor de distancia y batería listos", driveSensorsReady()],
+    ["Modo adulto: toca 🔒 Adulto arriba", adultTokenValid()],
+    ["Marca “Estoy junto al robot”", $("drive-confirm").checked],
   ];
 }
 

@@ -377,7 +377,7 @@ function renderMapsControls() {
   const nav = mpu.nav || {};
   const modeChip = $("maps-mode-chip");
   modeChip.className = "chip " + (nav.mode === "localization" ? "chip-ready" : "chip-edit");
-  modeChip.textContent = nav.mode === "localization" ? "📍 Usando: " + friendlyMapName(nav.map) : "🧭 Mapeando (SLAM)";
+  modeChip.textContent = nav.mode === "localization" ? "📍 Usando: " + friendlyMapName(nav.map) : "🗺️ Sin mapa cargado";
   const left = Math.max(0, Math.round((mui.adultExpires - Date.now()) / 1000));
   $("maps-adult-status").textContent = mapsAdultReady() ? "🔓 Desbloqueado por " + formatTime(left) + "." : "🔒 Bloqueado. El desbloqueo dura 30 minutos.";
 }

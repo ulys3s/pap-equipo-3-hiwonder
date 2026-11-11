@@ -508,3 +508,90 @@ details.card label.toggle { display: flex; }
 .speed-presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
 #drive-speed { width: 100%; accent-color: var(--accent); height: 28px; }
 .speed-scale { display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--muted); }
+
+/* --- Uso simple (simple-ui.js) ------------------------------------------------ */
+.vitals { flex-wrap: wrap; }
+button.pill { font: inherit; font-weight: 700; color: var(--ink); cursor: pointer; min-height: 44px; }
+.pill.pill-bad { border-color: var(--stop); background: color-mix(in srgb, var(--stop) 10%, var(--card)); }
+.status-pill:not(.pill-bad) { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
+.status-help {
+  flex-basis: 100%; margin: 0; padding: 10px 14px; border-radius: 12px; font-weight: 700;
+  background: var(--accent-soft); color: var(--ink);
+}
+.adult-button {
+  min-height: 48px; padding: 8px 16px; border-radius: 999px; font: inherit; font-weight: 800;
+  border: 2px solid var(--accent); background: var(--card); color: var(--accent); cursor: pointer;
+}
+.adult-button.unlocked { background: var(--good); border-color: var(--good); color: #fff; }
+
+.tabs { flex-wrap: wrap; padding: 0 12px; gap: 6px; }
+.tab { flex: 1 1 30%; min-height: 48px; border-radius: 14px; text-align: center; }
+.tab-hidden { display: none; }
+main { padding-top: 12px; }
+
+/* Inicio */
+.ready-card { border-left: 8px solid var(--line); }
+.ready-card.good { border-left-color: var(--good); }
+.ready-card.warn { border-left-color: var(--warn); }
+.ready-card.bad { border-left-color: var(--stop); }
+.ready-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
+.ready-list li { display: grid; gap: 2px; }
+.ready-list li span { color: var(--muted); font-size: 0.92rem; padding-left: 1.6em; }
+.home-question { margin: 18px 4px 10px; font-size: 1.25rem; }
+.home-grid, .more-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.home-action {
+  display: grid; gap: 4px; justify-items: start; text-align: left; min-height: 120px;
+  padding: 16px; border-radius: var(--radius); border: 2px solid var(--line);
+  background: var(--card); color: var(--ink); font: inherit; cursor: pointer;
+  box-shadow: 0 4px 0 var(--line);
+}
+.home-action:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--line); }
+.home-action strong { font-size: 1.2rem; }
+.home-action span:last-child { color: var(--muted); font-size: 0.92rem; }
+.home-action.small { min-height: 96px; }
+.home-icon { font-size: 2.2rem; line-height: 1; }
+.home-mini { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.home-mini .secondary { flex: 1 1 140px; min-height: 48px; }
+.home-safety { margin-top: 14px; }
+.adult-options { margin-top: 14px; }
+.adult-options summary, .more-options summary { cursor: pointer; font-weight: 800; min-height: 44px; display: flex; align-items: center; }
+
+/* Pasos numerados y botones grandes */
+.steps { margin: 4px 0 10px; padding-left: 1.4em; display: grid; gap: 4px; }
+.primary.big { width: 100%; min-height: 60px; font-size: 1.2rem; }
+button.primary, button.secondary, button.danger, .tool, .speed-preset, .drive-mode { min-height: 48px; }
+
+/* PIN: un solo desbloqueo arriba; en cada pantalla sólo queda la casilla */
+.adult > label[for], .adult > .connect-row, .adult > p.hint { display: none; }
+.adult-inline { width: 100%; }
+.adult-dialog {
+  border: none; border-radius: var(--radius); padding: 20px; width: min(92vw, 420px);
+  background: var(--card); color: var(--ink); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+}
+.adult-dialog::backdrop { background: rgba(7, 21, 43, 0.55); }
+.adult-dialog form { display: grid; gap: 10px; }
+.adult-dialog input[type="password"] { font-size: 1.6rem; letter-spacing: 0.4em; text-align: center; padding: 12px; border-radius: 12px; border: 2px solid var(--line); background: var(--bg); color: var(--ink); }
+
+/* Avisos de una línea */
+.not-validated { padding: 8px 12px; font-size: 0.92rem; }
+
+/* Manejar: lo que falta, no la lista completa; los datos ya están sobre la cámara */
+.drive-missing:empty { display: none; }
+.drive-missing li.ok { display: none; }
+.drive-stats { display: none; }
+.drive-help { margin: 4px 0 8px; }
+
+/* Mis mapas: hacer mapas vive en Inicio → Hacer un mapa */
+.maps-explore-card { display: none; }
+
+@media (max-width: 760px) {
+  .top { gap: 10px; }
+  .logo { font-size: 2rem; }
+  .pill-label, .pill-stars { display: none; }
+  .tab { flex: 1 1 30%; padding: 8px 6px; font-size: 0.95rem; }
+}
+
+#drive-link, #drive-map-chip { display: none; }
+#tab-drive .real-panel:empty, #tab-drive .real-panel:not(:has(*)) { display: none; }
+.drive-missing:not(:has(li.no)) { display: none; }
+.drive-missing::before { content: "Para manejar falta:"; display: block; font-weight: 800; margin-bottom: 4px; }

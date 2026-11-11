@@ -23,13 +23,16 @@
         <p id="connection" class="connection">Conectando…</p>
       </div>
     </div>
-    <div class="vitals">
-      <div class="pill" id="battery-pill" title="Batería medida por el robot ahora"><span aria-hidden="true">🔋</span> <span id="battery">Desconocida</span></div>
-      <div class="pill" id="lidar-pill" title="LiDAR: ¿llegan mediciones ahora?"><span aria-hidden="true">🔦</span> LiDAR: <span id="lidar">Desconocido</span></div>
-      <div class="pill" title="Estrellas ganadas"><span aria-hidden="true">⭐</span> <span id="stars">0</span></div>
-      <span id="demo-badge" class="demo" hidden>Modo demo</span>
+    <button id="adult-open" class="adult-button" type="button" aria-haspopup="dialog">🔒 Adulto</button>
+    <div class="vitals" role="group" aria-label="Estado del robot (toca para saber qué hacer)">
+      <button type="button" class="pill status-pill" id="battery-pill" data-help="battery"><span aria-hidden="true">🔋</span> <span id="battery">Desconocida</span></button>
+      <button type="button" class="pill status-pill" id="lidar-pill" data-help="lidar"><span aria-hidden="true">🔦</span> <span class="pill-label">Sensor</span> <span id="lidar">Desconocido</span></button>
+      <button type="button" class="pill status-pill" id="camera-pill" data-help="camera"><span aria-hidden="true">📷</span> <span id="camera-state">…</span></button>
       <button id="connect-open" class="pill pill-button" type="button" title="Conexión con el robot">📡 <span id="robot-address">…</span></button>
+      <div class="pill pill-stars" title="Estrellas ganadas en Juegos"><span aria-hidden="true">⭐</span> <span id="stars">0</span></div>
+      <span id="demo-badge" class="demo" hidden>Modo demo</span>
     </div>
+    <p id="status-help" class="status-help" role="status" hidden></p>
     <button id="stop" class="stop" type="button">✋ ALTO</button>
   </header>
 
@@ -47,23 +50,64 @@
   </section>
 
   <nav class="tabs" role="tablist">
-    <button role="tab" class="tab active" data-tab="map">🗺️ Recorrido</button>
-    <button role="tab" class="tab" data-tab="create" title="Todavía no validado en el robot real">🛰️ Crear mapa <span class="tab-warn" aria-label="no validado">⚠️</span></button>
-    <button role="tab" class="tab" data-tab="maps" title="Todavía no validado en el robot real">🗂️ Mapas <span class="tab-warn" aria-label="no validado">⚠️</span></button>
-    <button role="tab" class="tab" data-tab="mission" title="Todavía no validado en el robot real">🧭 Mi misión <span class="tab-warn" aria-label="no validado">⚠️</span></button>
-    <button role="tab" class="tab" data-tab="routes" title="Todavía no validado en el robot real">🛣️ Rutas <span class="tab-warn" aria-label="no validado">⚠️</span></button>
-    <button role="tab" class="tab" data-tab="drive" title="Todavía no validado en el robot real">🕹️ Manejar <span class="tab-warn" aria-label="no validado">⚠️</span></button>
-    <button role="tab" class="tab" data-tab="eyes">👀 Ojos</button>
-    <button role="tab" class="tab" data-tab="challenges">🎯 Retos</button>
-    <button role="tab" class="tab" data-tab="learn">📚 Aprende</button>
+    <button role="tab" class="tab active" data-tab="home">🏠 Inicio</button>
+    <button role="tab" class="tab" data-tab="drive">🕹️ Manejar</button>
+    <button role="tab" class="tab" data-tab="maps">🗂️ Mis mapas</button>
+    <button role="tab" class="tab" data-tab="routes">📍 Ir a un lugar</button>
+    <button role="tab" class="tab" data-tab="eyes">👀 ¿Qué ve?</button>
+    <button role="tab" class="tab" data-tab="more">➕ Más</button>
+    <!-- Pantallas a las que se llega desde Inicio o Más (no ocupan lugar en la barra). -->
+    <button role="tab" class="tab tab-hidden" data-tab="create" hidden>🗺️ Hacer un mapa</button>
+    <button role="tab" class="tab tab-hidden" data-tab="map" hidden>🗺️ Mapa en vivo</button>
+    <button role="tab" class="tab tab-hidden" data-tab="mission" hidden>🧪 Simulador</button>
+    <button role="tab" class="tab tab-hidden" data-tab="challenges" hidden>🎯 Juegos</button>
+    <button role="tab" class="tab tab-hidden" data-tab="learn" hidden>📚 Aprende</button>
   </nav>
 
   <main>
-    <section id="tab-map" class="panel active">
+    <section id="tab-home" class="panel active">
+      <div class="card ready-card" id="home-ready">
+        <h2 id="home-ready-title">Revisando el robot…</h2>
+        <ul class="ready-list" id="home-ready-list"></ul>
+      </div>
+      <h2 class="home-question">¿Qué quieres hacer?</h2>
+      <div class="home-grid">
+        <button type="button" class="home-action" data-go="drive"><span class="home-icon">🕹️</span><strong>Manejar</strong><span>Muévelo con el dedo y mira lo que ve.</span></button>
+        <button type="button" class="home-action" data-go="create"><span class="home-icon">🗺️</span><strong>Hacer un mapa</strong><span>El robot recorre el lugar solo y lo dibuja.</span></button>
+        <button type="button" class="home-action" data-go="routes"><span class="home-icon">📍</span><strong>Ir a un lugar</strong><span>Dibuja un camino en un mapa y el robot lo sigue.</span></button>
+        <button type="button" class="home-action" data-go="maps"><span class="home-icon">🗂️</span><strong>Mis mapas</strong><span>Mira los mapas guardados.</span></button>
+      </div>
+      <div class="home-mini">
+        <button type="button" class="secondary" data-go="eyes">👀 ¿Qué ve el robot?</button>
+        <button type="button" class="secondary" data-go="challenges">🎯 Juegos</button>
+        <button type="button" class="secondary" data-go="learn">📚 Aprende cómo funciona</button>
+      </div>
+      <p class="hint home-safety">🛡️ Para mover el robot, un adulto toca <strong>🔒 Adulto</strong> arriba y escribe el PIN. <strong>✋ ALTO</strong> lo frena siempre.</p>
+    </section>
+
+    <section id="tab-more" class="panel">
+      <div class="more-grid">
+        <button type="button" class="home-action small" data-go="map"><span class="home-icon">🛰️</span><strong>Mapa en vivo</strong><span>Lo que el robot va descubriendo ahora.</span></button>
+        <button type="button" class="home-action small" data-go="mission"><span class="home-icon">🧪</span><strong>Simulador de misiones</strong><span>Marca hasta 4 puntos y pruébalo en pantalla.</span></button>
+        <button type="button" class="home-action small" data-go="challenges"><span class="home-icon">🎯</span><strong>Juegos</strong><span>Adivina distancias y objetos.</span></button>
+        <button type="button" class="home-action small" data-go="learn"><span class="home-icon">📚</span><strong>Aprende</strong><span>Cómo ve, se ubica y piensa el robot.</span></button>
+      </div>
+      <details class="card adult-options" id="adult-options">
+        <summary>🛠️ Opciones de adulto</summary>
+        <ul class="checks" id="diag-list"></ul>
+        <p class="hint">Rapidez de respuesta al manejar: <strong id="diag-latency">sin datos todavía</strong></p>
+        <div class="button-row">
+          <button type="button" class="secondary" id="diag-reload">🔄 Recargar la app</button>
+          <button type="button" class="secondary" id="adult-lock">🔒 Bloquear modo adulto</button>
+        </div>
+      </details>
+    </section>
+
+    <section id="tab-map" class="panel">
       <div class="map-layout">
         <div class="card map-card">
           <canvas id="map" width="600" height="600" aria-label="Mapa del robot"></canvas>
-          <p id="map-empty" class="empty" hidden>El robot todavía no ha dibujado un mapa. Pide a un adulto que inicie SLAM.</p>
+          <p id="map-empty" class="empty" hidden>Todavía no hay mapa. Ve a 🏠 Inicio → 🗺️ Hacer un mapa.</p>
         </div>
         <div class="side">
           <div class="card mission" id="mission">
@@ -71,7 +115,7 @@
               <span class="mission-icon" id="mission-icon">💤</span>
               <div>
                 <h2 id="mission-title">El robot está descansando</h2>
-                <p class="hint" id="mission-hint">Un adulto inicia la exploración con el ícono “Explorar con SLAM”.</p>
+                <p class="hint" id="mission-hint">Para dibujar un mapa ve a 🏠 Inicio → 🗺️ Hacer un mapa.</p>
               </div>
             </div>
             <div class="mission-stats">
@@ -104,7 +148,7 @@
     </section>
 
     <section id="tab-create" class="panel">
-      <p class="not-validated" role="note">⚠️ <strong>No validado en robot real.</strong> Crear mapa automático todavía no se ha probado físicamente. Hazlo con un adulto junto al interruptor.</p>
+      <p class="not-validated" role="note">⚠️ No validado en robot real: pruébalo primero en 🐢 Lento con un adulto junto al interruptor.</p>
       <div class="mission-bar">
         <span id="create-chip" class="chip chip-edit">💤 Listo para mapear</span>
       </div>
@@ -125,8 +169,8 @@
         </div>
         <div class="side">
           <div class="card">
-            <h2>Crear un mapa de este lugar</h2>
-            <p class="hint">Pon al robot en el espacio, escribe un nombre y pulsa el botón. El robot explora solo con el LiDAR (SLAM automático), esquiva lo que encuentre y, al terminar, <strong>guarda el mapa con tu nombre</strong> en Mapas.</p>
+            <h2>Hacer un mapa de este lugar</h2>
+            <ol class="steps"><li>Pon al robot en el lugar, con espacio libre.</li><li>Escribe un nombre.</li><li>Toca el botón: el robot recorre solo y guarda el mapa.</li></ol>
             <label class="speed-pick" for="create-name">Nombre del mapa
               <input id="create-name" type="text" maxlength="40" autocomplete="off" placeholder="Ej. Salón 3">
             </label>
@@ -138,11 +182,11 @@
               </select>
             </label>
             <div class="button-row">
-              <button id="create-start" class="primary" type="button">🛰️ Crear mapa automático</button>
+              <button id="create-start" class="primary big" type="button">🗺️ Empezar el mapa</button>
               <button id="create-stop" class="danger" type="button" hidden>✋ Detener y guardar</button>
             </div>
             <div class="button-row" id="create-done" hidden>
-              <button id="create-use" class="secondary" type="button">📥 Usar este mapa en el robot</button>
+              <button id="create-use" class="secondary" type="button">📥 Usar este mapa para ir a lugares</button>
             </div>
           </div>
           <div class="card real-panel">
@@ -153,7 +197,7 @@
                 <button id="create-unlock" class="secondary" type="button">Desbloquear</button>
               </div>
               <p class="hint" id="create-adult-status">🔒 Bloqueado. El desbloqueo dura 30 minutos.</p>
-              <label class="toggle"><input id="create-confirm" type="checkbox"> Soy un adulto, el área está despejada y estoy junto al interruptor</label>
+              <label class="toggle"><input id="create-confirm" type="checkbox"> ✋ Estoy junto al robot, con espacio libre</label>
             </div>
           </div>
         </div>
@@ -161,7 +205,7 @@
     </section>
 
     <section id="tab-maps" class="panel">
-      <p class="not-validated" role="note">⚠️ <strong>No validado en robot real.</strong> Mapear automático y usar un mapa en el robot todavía no se han probado físicamente. Ver los mapas guardados sí es seguro.</p>
+      <p class="not-validated" role="note">⚠️ No validado en robot real: pruébalo primero en 🐢 Lento con un adulto junto al interruptor.</p>
       <div class="mission-bar">
         <span id="maps-mode-chip" class="chip chip-edit">🧭 Mapeando (SLAM)</span>
         <span id="maps-explore-chip" class="chip chip-edit">💤 Sin mapeo automático</span>
@@ -173,11 +217,11 @@
             <span class="hint" id="maps-preview-info"></span>
           </div>
           <canvas id="maps-preview" width="720" height="720" aria-label="Vista previa del mapa elegido"></canvas>
-          <p id="maps-preview-empty" class="empty">Elige un mapa de la lista o mapea un espacio nuevo.</p>
+          <p id="maps-preview-empty" class="empty">Toca un mapa de la lista para verlo.</p>
           <p id="maps-feedback" class="feedback" role="status"></p>
           <div class="button-row">
-            <button id="maps-use" class="primary" type="button" disabled>📥 Usar en el robot</button>
-            <button id="maps-open-routes" class="secondary" type="button" disabled>🛣️ Abrir en Rutas</button>
+            <button id="maps-use" class="primary" type="button" disabled>📥 Cargar este mapa en el robot</button>
+            <button id="maps-open-routes" class="secondary" type="button" disabled>📍 Ir a un lugar con este mapa</button>
           </div>
           <div class="map-key">
             <span><i class="key-free"></i> Libre</span>
@@ -187,8 +231,8 @@
         </div>
 
         <div class="mission-side">
-          <div class="card">
-            <h2>1. Mapear un espacio nuevo</h2>
+          <div class="card maps-explore-card">
+            <h2>Mapear un espacio nuevo</h2>
             <p class="hint">Pon al robot en el lugar nuevo y pulsa el botón: explora solo con el LiDAR, evita paredes y, al terminar, <strong>guarda el mapa</strong> en la lista de abajo.</p>
             <label class="speed-pick">Tiempo máximo
               <select id="explore-duration">
@@ -212,11 +256,11 @@
 
           <div class="card">
             <div class="row-between">
-              <h2>2. Mis mapas</h2>
+              <h2>Mis mapas</h2>
               <span class="counter" id="maps-count">0</span>
             </div>
             <ul id="maps-list" class="maps-list"></ul>
-            <p id="maps-list-empty" class="hint">Todavía no hay mapas guardados.</p>
+            <p id="maps-list-empty" class="hint">Todavía no hay mapas. Haz uno en 🏠 Inicio → 🗺️ Hacer un mapa.</p>
           </div>
 
           <div class="card real-panel">
@@ -227,7 +271,7 @@
                 <button id="maps-unlock" class="secondary" type="button">Desbloquear</button>
               </div>
               <p class="hint" id="maps-adult-status">🔒 Bloqueado.</p>
-              <label class="toggle"><input id="maps-confirm" type="checkbox"> Soy un adulto, el área está despejada y estoy junto al interruptor</label>
+              <label class="toggle"><input id="maps-confirm" type="checkbox"> ✋ Estoy junto al robot, con espacio libre</label>
             </div>
           </div>
         </div>
@@ -235,7 +279,7 @@
     </section>
 
     <section id="tab-mission" class="panel">
-      <p class="not-validated" role="note">⚠️ <strong>No validado en robot real.</strong> Las misiones en el robot todavía no se han probado físicamente. La simulación no mueve nada.</p>
+      <p class="not-validated" role="note">⚠️ No validado en robot real: pruébalo primero en 🐢 Lento con un adulto junto al interruptor.</p>
       <div class="mission-bar">
         <span id="mission-mode" class="chip chip-sim">🧪 Simulación</span>
         <span id="mission-state" class="chip chip-edit">✏️ Editando</span>
@@ -295,7 +339,7 @@
                 <button id="adult-unlock" class="secondary" type="button">Desbloquear</button>
               </div>
               <p class="hint" id="adult-status">Bloqueado. El desbloqueo dura 30 minutos.</p>
-              <label class="toggle"><input id="adult-confirm" type="checkbox"> Soy un adulto, el área está despejada y estoy junto al interruptor</label>
+              <label class="toggle"><input id="adult-confirm" type="checkbox"> ✋ Estoy junto al robot, con espacio libre</label>
             </div>
             <div class="button-row">
               <button id="real-check" class="secondary" type="button">Verificar requisitos</button>
@@ -332,7 +376,7 @@
     </section>
 
     <section id="tab-routes" class="panel">
-      <p class="not-validated" role="note">⚠️ <strong>No validado en robot real.</strong> Ubicar robot y recorrer rutas todavía no se han probado físicamente. Simular no mueve nada.</p>
+      <p class="not-validated" role="note">⚠️ No validado en robot real: pruébalo primero en 🐢 Lento con un adulto junto al interruptor.</p>
       <div class="mission-bar">
         <span id="nav-mode-chip" class="chip chip-edit">🧭 Mapeando (SLAM)</span>
         <span id="nav-loc-chip" class="chip chip-stop">❓ Robot sin ubicar</span>
@@ -341,12 +385,12 @@
       <div class="mission-layout">
         <div class="card mission-map-card">
           <div class="route-tools" role="toolbar" aria-label="Herramientas del mapa">
-            <button id="tool-draw" class="tool active" type="button" aria-pressed="true">✏️ Dibujar ruta</button>
-            <button id="tool-place" class="tool" type="button" aria-pressed="false">📍 Ubicar robot</button>
-            <button id="route-clear" class="tool" type="button">🧽 Borrar ruta</button>
+            <button id="tool-place" class="tool" type="button" aria-pressed="false">🤖 ¿Dónde está el robot?</button>
+            <button id="tool-draw" class="tool active" type="button" aria-pressed="true">✏️ Dibujar camino</button>
+            <button id="route-clear" class="tool" type="button">🧽 Borrar</button>
           </div>
           <canvas id="route-canvas" width="720" height="720" aria-label="Mapa guardado para dibujar la ruta"></canvas>
-          <p id="route-map-empty" class="empty">Elige un mapa guardado para empezar.</p>
+          <p id="route-map-empty" class="empty">Primero elige un mapa (paso 1).</p>
           <p id="route-feedback" class="feedback" role="status"></p>
           <div class="map-key">
             <span><i class="key-route"></i> Ruta dibujada</span>
@@ -358,19 +402,19 @@
 
         <div class="mission-side">
           <div class="card">
-            <h2>1. Mapa guardado</h2>
+            <h2>1. Elige el mapa del lugar</h2>
             <label for="route-map-select" class="sr-only">Mapa guardado</label>
             <select id="route-map-select" class="wide-select"></select>
             <div class="button-row">
-              <button id="nav-load" class="secondary" type="button">📥 Usar en el robot</button>
-              <button id="nav-slam" class="link-button" type="button">Volver a mapear</button>
+              <button id="nav-load" class="primary" type="button">📥 Cargar en el robot</button>
+              <button id="nav-slam" class="link-button" type="button">Dejar de usar mapas</button>
             </div>
-            <p class="hint" id="nav-hint">El robot deja de mapear y se ubica en el mapa guardado con AMCL (LiDAR + odometría).</p>
+            <p class="hint" id="nav-hint">Luego toca 🤖 ¿Dónde está el robot? y marca en el mapa dónde está y hacia dónde mira.</p>
           </div>
 
           <div class="card">
-            <h2>2. Ruta</h2>
-            <p class="hint">Con <strong>Dibujar ruta</strong>, arrastra el dedo o el mouse desde el robot. Con <strong>Ubicar robot</strong>, toca dónde está y arrastra hacia donde mira.</p>
+            <h2>2. Dibuja el camino</h2>
+            <p class="hint">Con ✏️ arrastra el dedo desde el robot hasta donde quieres que vaya.</p>
             <div class="mission-stats four">
               <div><span class="mini-label">Largo</span><span class="mini" id="r-length">0.0 m</span></div>
               <div><span class="mini-label">Puntos</span><span class="mini" id="r-points">0</span></div>
@@ -379,15 +423,20 @@
             </div>
             <div class="bar"><div id="r-bar"></div></div>
             <div class="button-row">
-              <button id="route-sim" class="primary" type="button" disabled>▶️ Simular</button>
-              <button id="route-default-load" class="secondary" type="button" disabled>📂 Ruta por defecto</button>
-              <button id="route-recorded" class="secondary" type="button" disabled>🧭 Usar recorrido grabado</button>
-              <button id="route-default-save" class="secondary" type="button" disabled>💾 Guardar por defecto</button>
+              <button id="route-sim" class="secondary" type="button" disabled>▶️ Probar en pantalla</button>
             </div>
+            <details class="more-options">
+              <summary>Más opciones</summary>
+              <div class="button-row">
+                <button id="route-default-load" class="secondary" type="button" disabled>📂 Abrir camino guardado</button>
+                <button id="route-recorded" class="secondary" type="button" disabled>🧭 Usar el camino del mapeo</button>
+                <button id="route-default-save" class="secondary" type="button" disabled>💾 Guardar este camino</button>
+              </div>
+            </details>
           </div>
 
           <div class="card real-panel">
-            <h2>3. Recorrer en el robot</h2>
+            <h2>3. Que el robot lo recorra</h2>
             <ul class="checks" id="route-checks"></ul>
             <div class="adult">
               <label for="route-pin">PIN de adulto</label>
@@ -396,10 +445,10 @@
                 <button id="route-unlock" class="secondary" type="button">Desbloquear</button>
               </div>
               <p class="hint" id="route-adult-status">🔒 Bloqueado.</p>
-              <label class="toggle"><input id="route-confirm" type="checkbox"> Soy un adulto, el área está despejada y estoy junto al interruptor</label>
+              <label class="toggle"><input id="route-confirm" type="checkbox"> ✋ Estoy junto al robot, con espacio libre</label>
             </div>
             <div class="button-row">
-              <button id="route-run" class="primary" type="button" disabled>🚀 Recorrer ruta</button>
+              <button id="route-run" class="primary big" type="button" disabled>🚀 ¡Vamos!</button>
             </div>
             <p class="hint" id="route-result" role="status"></p>
           </div>
@@ -408,8 +457,8 @@
       <div class="card narration">
         <h2>¿Cómo sabe el robot dónde está?</h2>
         <ol class="events static-events">
-          <li class="event"><details open><summary><span class="tag">Mapa guardado</span> El mapa ya está hecho</summary><p>En lugar de mapear otra vez, el robot carga un mapa que guardó antes con SLAM. Las paredes ya son conocidas.</p></details></li>
-          <li class="event"><details><summary><span class="tag">AMCL</span> Localización con partículas</summary><p>AMCL imagina cientos de posibles posiciones del robot (partículas) y se queda con las que mejor explican lo que mide el LiDAR. Por eso primero le dices dónde está aproximadamente.</p></details></li>
+          <li class="event"><details open><summary><span class="tag">Mapa</span> El mapa ya está hecho</summary><p>En lugar de mapear otra vez, el robot carga un mapa que guardó antes con SLAM. Las paredes ya son conocidas.</p></details></li>
+          <li class="event"><details><summary><span class="tag">Ubicarse</span> Cientos de “¿y si estoy aquí?”</summary><p>AMCL imagina cientos de posibles posiciones del robot (partículas) y se queda con las que mejor explican lo que mide el LiDAR. Por eso primero le dices dónde está aproximadamente.</p></details></li>
           <li class="event"><details><summary><span class="tag">Seguimiento</span> Tramos de 30 cm</summary><p>El robot gira hacia el siguiente punto de tu ruta y avanza tramos de 30 cm. Después de cada tramo revisa su posición en el mapa y corrige el rumbo.</p></details></li>
           <li class="event"><details><summary><span class="tag">LiDAR</span> Seguridad</summary><p>Si algo aparece a menos de 42 cm enfrente, espera a que se quite; a 30 cm al frente o 20 cm a los lados se detiene en seco. ALTO lo frena siempre.</p></details></li>
         </ol>
@@ -417,7 +466,7 @@
     </section>
 
     <section id="tab-drive" class="panel">
-      <p class="not-validated" role="note">⚠️ <strong>No validado en robot real.</strong> Los joysticks, las velocidades nuevas, el motor de la cámara y el freno del LiDAR en cada dirección todavía no se han probado con el robot en movimiento. Empieza en 🐢 Lento, con un adulto junto al interruptor.</p>
+      <p class="not-validated" role="note">⚠️ No validado en robot real: pruébalo primero en 🐢 Lento con un adulto junto al interruptor.</p>
       <div class="mission-bar">
         <span id="drive-link" class="chip chip-stop">🔴 Desconectado</span>
         <span id="drive-chip" class="chip chip-locked">🔒 Bloqueado</span>
@@ -427,8 +476,8 @@
       <div class="mission-layout">
         <div class="card mission-map-card">
           <div class="drive-modes" role="radiogroup" aria-label="Cómo manejar">
-            <button type="button" class="drive-mode active" data-mode="camera" role="radio" aria-checked="true">📷 Sin mapa (cámara)</button>
-            <button type="button" class="drive-mode" data-mode="map" role="radio" aria-checked="false">🗺️ Con mapa</button>
+            <button type="button" class="drive-mode active" data-mode="camera" role="radio" aria-checked="true">📷 Ver cámara</button>
+            <button type="button" class="drive-mode" data-mode="map" role="radio" aria-checked="false">🗺️ Ver mapa</button>
           </div>
           <div id="drive-camera-view" class="drive-camera">
             <img id="drive-camera" alt="Lo que ve la cámara del robot ahora">
@@ -437,7 +486,7 @@
           </div>
           <div id="drive-map-view" hidden>
             <canvas id="drive-map" width="600" height="600" aria-label="Mapa en tiempo real mientras manejas"></canvas>
-            <p id="drive-map-empty" class="empty" hidden>Carga un mapa en 🗂️ Mapas y ubica al robot en 🛣️ Rutas para manejar con mapa.</p>
+            <p id="drive-map-empty" class="empty" hidden>Para ver el mapa: carga uno en 📍 Ir a un lugar y marca dónde está el robot.</p>
             <div class="map-key">
               <span><i class="key-real"></i> Por donde va el carrito</span>
               <span><i class="key-blocked"></i> No puede pasar</span>
@@ -447,10 +496,13 @@
         </div>
         <div class="side">
           <div class="card">
-            <h2>Manejo manual</h2>
-            <p class="hint"><strong>Mover</strong> lleva al robot hacia cualquier lado sin girarlo; al soltarlo se detiene. Con los botones ↺ ↻ gira, y puedes combinarlos. <strong>Cámara</strong> mueve su motor a los lados. En teclado: flechas para mover, Q y E para girar. El LiDAR frena en la dirección en la que vas: desde 30 cm al frente y 20 cm a los lados, y desde más lejos a mayor velocidad.</p>
-            <p class="hint warn-text">⬇️ Hacia atrás va a máximo 10 cm/s: el LiDAR podría no ver detrás del robot.</p>
-            <div class="mission-stats four">
+            <ul class="checks drive-missing" id="drive-checks"></ul>
+            <details class="more-options drive-help">
+              <summary>❓ ¿Cómo se maneja?</summary>
+              <p class="hint"><strong>Mover</strong>: arrastra el círculo hacia donde quieras ir; al soltarlo se detiene. <strong>↺ ↻</strong> gira. <strong>Cámara</strong> la mueve a los lados. En teclado: flechas y Q/E. El robot frena solo si algo está cerca en la dirección en la que vas.</p>
+              <p class="hint warn-text">⬇️ Hacia atrás va despacio (10 cm/s): el sensor no ve bien detrás.</p>
+            </details>
+            <div class="mission-stats four drive-stats">
               <div><span class="mini-label">LiDAR</span><span class="mini" id="drive-lidar">--</span></div>
               <div><span class="mini-label">Libre al frente</span><span class="mini" id="drive-front">-- cm</span></div>
               <div><span class="mini-label">Libre atrás</span><span class="mini" id="drive-rear">-- cm</span></div>
@@ -488,7 +540,6 @@
             </div>
           </div>
           <div class="card real-panel">
-            <ul class="checks" id="drive-checks"></ul>
             <div class="adult">
               <label for="drive-pin">PIN de adulto</label>
               <div class="connect-row">
@@ -496,7 +547,7 @@
                 <button id="drive-unlock" class="secondary" type="button">Desbloquear</button>
               </div>
               <p class="hint" id="drive-adult-status">🔒 Bloqueado.</p>
-              <label class="toggle"><input id="drive-confirm" type="checkbox"> Soy un adulto, el área está despejada y estoy junto al interruptor</label>
+              <label class="toggle"><input id="drive-confirm" type="checkbox"> ✋ Estoy junto al robot, con espacio libre</label>
             </div>
           </div>
         </div>
@@ -510,14 +561,14 @@
           <p id="camera-error" class="empty" hidden>La cámara está descansando.</p>
         </div>
         <div class="card eyes-yolo">
-          <h2>⚡ YOLO: el detector rápido</h2>
+          <h2>⚡ Detector rápido</h2>
           <p class="hint">Una red neuronal entrenada para reconocer 80 tipos de objetos. En menos de un segundo dice <b>qué</b> ve y <b>dónde</b>, pero no sabe platicar.</p>
-          <button id="see" class="primary" type="button">🔍 ¿Qué ves?</button>
+          <button id="see" class="primary big" type="button">🔍 ¿Qué ves?</button>
           <ul id="objects" class="objects"></ul>
         </div>
       </div>
       <div class="card eyes-ai">
-        <h2>🧠 IA que platica (Ollama)</h2>
+        <h2>🧠 Pregúntale al robot</h2>
         <p class="hint">Un modelo de lenguaje (<span id="ask-model">qwen3</span>) corre dentro del robot. No ve la foto: lee lo que encontraron YOLO y el LiDAR y te lo explica. Puedes preguntarle a detalle, pero tarda más porque escribe palabra por palabra.</p>
         <div class="chips" id="ask-chips">
           <button type="button">¿Qué ves y qué tan lejos está?</button>
@@ -596,7 +647,7 @@
           <p>Un láser gira muy rápido y mide cuánto tarda la luz en rebotar. Así el robot sabe a qué distancia están las paredes, ¡unas 12 veces por segundo!</p>
         </article>
         <article class="card learn">
-          <h2>🗺️ SLAM</h2>
+          <h2>🗺️ Hacer mapas (SLAM)</h2>
           <p>Significa “localización y mapeo simultáneos”. El robot dibuja el mapa y, al mismo tiempo, averigua dónde está dentro de él. Es como explorar una casa a oscuras con una linterna.</p>
         </article>
         <article class="card learn">
@@ -623,6 +674,21 @@
     </section>
   </main>
 
+  <dialog id="adult-dialog" class="adult-dialog" aria-labelledby="adult-dialog-title">
+    <form method="dialog" id="adult-form">
+      <h2 id="adult-dialog-title">🔒 Modo adulto</h2>
+      <p class="hint">Desbloquea mover el robot durante 30 minutos en toda la app.</p>
+      <label for="adult-global-pin">PIN</label>
+      <input id="adult-global-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="••••">
+      <label class="toggle"><input id="adult-global-confirm" type="checkbox"> Estoy junto al robot, con espacio libre alrededor</label>
+      <p class="feedback" id="adult-global-result" role="status"></p>
+      <div class="button-row">
+        <button type="submit" class="primary" id="adult-global-unlock" value="unlock">🔓 Desbloquear</button>
+        <button type="button" class="secondary" id="adult-global-cancel">Cancelar</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="connect.js"></script>
   <script src="mission.js"></script>
@@ -632,5 +698,6 @@
   <script src="maps-ui.js"></script>
   <script src="drive-ui.js"></script>
   <script src="create-map-ui.js"></script>
+  <script src="simple-ui.js"></script>
 </body>
 </html>
