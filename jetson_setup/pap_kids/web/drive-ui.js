@@ -19,7 +19,7 @@ const WS_RETRY_MS = 3000;
 const DRIVE_TIMEOUT_MS = 700;
 const DRIVE_MAX_FAILS = 3;
 const DRIVE_BACKOFF_MS = 150;
-const DRIVE_TURN_RPS = 0.8;
+const DRIVE_TURN_RPS = 1.2;
 const STICK_DEAD_ZONE = 0.12;
 const CAMERA_SEND_MS = 120;
 const CAMERA_UNITS_PER_S = 250;
@@ -215,7 +215,7 @@ function pollDriveCamera() {
 }
 
 function setDriveSpeed(value) {
-  const v = Math.min(0.30, Math.max(0.05, +value));
+  const v = Math.min(0.45, Math.max(0.05, +value));
   $("drive-speed").value = v.toFixed(2);
   $("drive-speed-label").textContent = Math.round(v * 100) + " cm/s";
   document.querySelectorAll(".speed-preset").forEach((b) => b.classList.toggle("active", Math.abs(+b.dataset.speed - v) < 0.001));

@@ -88,10 +88,11 @@ MISSION_ACTION_SECONDS = {"stop": 1.0, "photo": 2.0, "objects": 3.0, "lidar": 2.
 MISSION_TURNS_DEG = (90, 180, 360)
 # La app debe confirmar que sigue conectada; sin latido, la ruta se detiene.
 ROUTE_HEARTBEAT_S = 5.0
-# Topes de velocidad. El fabricante limita a 0.2 m/s su propia app; manual llega a
-# 0.30 por defecto y se ajusta sin tocar código con PAP_DRIVE_MAX_MPS.
-DRIVE_MAX_LINEAR_MPS = float(os.environ.get("PAP_DRIVE_MAX_MPS", "0.30"))
-DRIVE_MAX_ANGULAR_RPS = 1.0
+# Topes de velocidad. El fabricante limita a 0.2 m/s su propia app (sólo en /cmd_vel;
+# /controller/cmd_vel no se recorta). Manual llega a 0.45 m/s (≈1.5 vueltas de rueda
+# por segundo) y se ajusta sin tocar código con PAP_DRIVE_MAX_MPS.
+DRIVE_MAX_LINEAR_MPS = float(os.environ.get("PAP_DRIVE_MAX_MPS", "0.45"))
+DRIVE_MAX_ANGULAR_RPS = 1.5
 AUTO_MAX_MPS = float(os.environ.get("PAP_AUTO_MAX_MPS", "0.20"))  # rutas, misiones, mapeo
 # El LiDAR no da ningún punto en unos 120° hacia atrás (¿lo tapa el propio robot?).
 # Mientras no se aclare, hacia atrás se va despacio: el freno podría no ver nada ahí.
@@ -99,6 +100,9 @@ DRIVE_REAR_MAX_MPS = 0.10
 DRIVE_REAR_ANGLE_DEG = 120.0
 DRIVE_SECTOR_HALF_DEG = 35.0
 DRIVE_REACTION_S = 0.35         # a más velocidad, el freno actúa desde más lejos
+# Además de lo que recorre mientras reacciona, lo que tarda en frenar (v²/2a) con
+# una desaceleración supuesta conservadora: a 0.45 m/s frena desde ~58 cm al frente.
+DRIVE_BRAKE_DECEL_MPS2 = 0.8
 # La app manda el joystick a 20 Hz por WebSocket. Sin una orden nueva en este
 # tiempo (6 órdenes perdidas seguidas) el robot se detiene solo.
 DRIVE_COMMAND_TTL_S = float(os.environ.get("PAP_DRIVE_TTL_S", "0.30"))
@@ -106,8 +110,8 @@ DRIVE_PERIOD_S = 0.05           # 20 Hz; una orden nueva se publica al instante,
 DRIVE_STATS_SIZE = 400
 # Arranque suave al manejar: evita el pico de corriente de ir de 0 a tope de golpe.
 # Sólo limita la orden que pide más velocidad; frenar sigue siendo inmediato.
-DRIVE_LINEAR_ACCEL_MPS2 = 0.30
-DRIVE_ANGULAR_ACCEL_RPS2 = 1.50
+DRIVE_LINEAR_ACCEL_MPS2 = float(os.environ.get("PAP_DRIVE_ACCEL_MPS2", "0.60"))
+DRIVE_ANGULAR_ACCEL_RPS2 = 3.0
 # La cámara publica a 30 fps; la app la pide a 4 fps como máximo. Procesar de más
 # gasta CPU y batería todo el tiempo aunque nadie la esté viendo.
 CAMERA_PROCESS_PERIOD_S = 0.2
@@ -187,7 +191,8 @@ def drive_direction_deg(linear, lateral):
 def drive_stop_distance(direction_deg, speed):
     """Distancia de freno desde el LiDAR: mayor hacia el frente y a más velocidad."""
     forwardness = abs(math.cos(math.radians(direction_deg)))
-    return SIDE_HARD_STOP_M + (FRONT_HARD_STOP_M - SIDE_HARD_STOP_M) * forwardness + speed * DRIVE_REACTION_S
+    return (SIDE_HARD_STOP_M + (FRONT_HARD_STOP_M - SIDE_HARD_STOP_M) * forwardness
+            + speed * DRIVE_REACTION_S + speed * speed / (2.0 * DRIVE_BRAKE_DECEL_MPS2))
 
 
 def limit_drive_speed(linear, lateral):

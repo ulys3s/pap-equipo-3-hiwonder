@@ -263,7 +263,7 @@ class DemoRobot:
         x, y, yaw = self.fixed_pose
         dt = 0.15
         yaw += max(-1.0, min(1.0, angular)) * dt
-        speed = min(0.30, math.hypot(linear, lateral))
+        speed = min(0.45, math.hypot(linear, lateral))
         heading = yaw + math.atan2(lateral, linear)
         if speed >= 0.005:
             for step in range(1, 7):
