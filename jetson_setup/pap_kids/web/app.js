@@ -131,7 +131,9 @@ async function pollStatus() {
     statusMisses += 1;
     if (statusMisses < STATUS_MISSES_OFFLINE) return;
     state.status = null;
-    robotLink.lost = robotLink.mode !== "browser-demo";
+    // Sólo se "pierde" un robot que sí se encontró; mientras se busca (p. ej. desde
+    // robomesha.site, donde /api/status da 404) se deja terminar la búsqueda y caer a la demo.
+    robotLink.lost = robotLink.mode === "robot" || robotLink.mode === "server-demo";
     if (typeof onConnectionLost === "function") onConnectionLost();
     $("connection").textContent = e.status ? "La app responde, pero el robot no" : "Sin conexión con el robot";
     $("connection").className = "connection bad";
