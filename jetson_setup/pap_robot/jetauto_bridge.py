@@ -135,6 +135,7 @@ MAP_PREVIEW_MAX_PX = 1200
 EXPLORE_MIN_SECONDS = 60
 EXPLORE_MAX_SECONDS = 1800       # 30 min
 EXPLORE_DEFAULT_SECONDS = 900
+EXPLORE_STOP_BATTERY_PERCENT = int(os.environ.get("PAP_EXPLORE_STOP_BATTERY_PERCENT", "10"))
 EXPLORE_MAX_DISTANCE_M = 150.0   # a 8 cm/s, 30 min dan ~144 m
 EXPLORE_DEFAULT_DISTANCE_M = 25.0
 EXPLORE_SEGMENT_M = 0.10
@@ -1582,6 +1583,14 @@ class JetAutoBridge(Node):
                 if self.mission_cancel.is_set():
                     interrupted = True
                     finish_reason = "cancelado por una orden de paro"
+                    break
+                # Al 10 % (voltaje promediado, escala 12.5–10.9 V) se termina el mapeo
+                # y se guarda lo escaneado, antes de que la batería bloquee el movimiento.
+                with self.state_lock:
+                    current_battery = self.battery_mv
+                if current_battery is not None and battery_percent(current_battery) <= EXPLORE_STOP_BATTERY_PERCENT:
+                    interrupted = True
+                    finish_reason = "batería baja (%d %%): se guardó el mapa con lo escaneado" % EXPLORE_STOP_BATTERY_PERCENT
                     break
                 self._motion_precheck()
                 with self.state_lock:
