@@ -20,7 +20,9 @@ const DRIVE_TIMEOUT_MS = 700;
 const DRIVE_MAX_FAILS = 3;
 const DRIVE_BACKOFF_MS = 150;
 const DRIVE_TURN_RPS = 1.2;
-const STICK_DEAD_ZONE = 0.12;
+const STICK_DEAD_ZONE = 0.08;   // fracción del radio: más cerca del centro es 0
+const STICK_FULL_AT = 0.80;     // desde aquí ya es 100 %: no hay que llegar al borde exacto
+const STICK_SNAP_DEG = 12;      // casi recto (arriba, abajo, a un lado) cuenta como recto
 const CAMERA_SEND_MS = 120;
 const CAMERA_UNITS_PER_S = 250;
 const CAMERA_CENTER = 500;
@@ -387,6 +389,18 @@ function applyInputs() {
   dui.cmd.linear = dui.inputs.y;
   dui.cmd.lateral = -dui.inputs.x;  // a la derecha del joystick = a la derecha del robot
   dui.cmd.angular = dui.inputs.turn;
+  renderSent();
+}
+
+// Lo que de verdad se manda: % del joystick y cm/s con el modo elegido.
+function renderSent() {
+  const el = $("drive-sent");
+  if (!el) return;
+  if (!dui.cmd) { el.textContent = "0 %"; return; }
+  const v = driveVelocities(dui.cmd);
+  const pct = Math.round(Math.min(1, Math.hypot(dui.cmd.linear, dui.cmd.lateral)) * 100);
+  el.textContent = pct + " % · " + Math.round(Math.hypot(v.linear_mps, v.lateral_mps) * 100) + " cm/s"
+    + (dui.cmd.angular ? " · giro " + Math.round(Math.abs(v.angular_rps) * 57.3) + "°/s" : "");
 }
 
 // Los mandos cambiaron: arranca, actualiza la orden en curso o detiene.
@@ -428,6 +442,7 @@ function stopEverything() {
 function releaseDrive() {
   if (!dui.cmd && !dui.timer) return;
   dui.cmd = null;
+  renderSent();
   clearInterval(dui.timer);
   dui.timer = null;
   if (dui.sending) dui.stopAfterSend = true;
@@ -436,19 +451,29 @@ function releaseDrive() {
   renderDrive();
 }
 
-// Joystick: vector de -1 a 1 (y hacia arriba), con zona muerta al centro.
-function stickVector(dx, dy, radius, deadZone) {
-  let x = dx / radius, y = -dy / radius;
-  const length = Math.hypot(x, y);
-  if (length > 1) { x /= length; y /= length; }
-  if (length < deadZone) return { x: 0, y: 0 };
-  return { x, y };
+// Joystick: vector de -1 a 1 (y hacia arriba). La zona muerta del centro se
+// reescala (al salir de ella empieza en 0 %, no en 12 %), desde STICK_FULL_AT del
+// radio ya es 100 % y fuera del círculo se queda en 100 % siguiendo al dedo. Casi
+// recto se endereza, para que "todo arriba" sea avanzar derecho a tope.
+function stickVector(dx, dy, radius, deadZone = STICK_DEAD_ZONE, fullAt = STICK_FULL_AT, snapDeg = STICK_SNAP_DEG) {
+  const length = Math.hypot(dx, dy) / radius;
+  if (length <= deadZone) return { x: 0, y: 0, magnitude: 0 };
+  const magnitude = Math.min(1, (length - deadZone) / (fullAt - deadZone));
+  let angle = Math.atan2(-dy, dx);
+  const snap = (snapDeg * Math.PI) / 180;
+  for (let k = -2; k <= 2; k++) {
+    const axis = (k * Math.PI) / 2;
+    if (Math.abs(angle - axis) <= snap) { angle = axis; break; }
+  }
+  const x = Math.cos(angle) * magnitude, y = Math.sin(angle) * magnitude;
+  return { x: Math.abs(x) < 1e-9 ? 0 : x, y: Math.abs(y) < 1e-9 ? 0 : y, magnitude };
 }
 
 const sticks = [];
 function makeStick(element, horizontal, onChange) {
   const knob = element.querySelector(".stick-knob");
   let pointer = null;
+  let box = null;  // tamaño real en pantalla, medido al empezar cada toque
   const center = () => { knob.style.transform = ""; element.classList.remove("active"); };
   const release = () => {
     if (pointer === null) return;
@@ -457,13 +482,13 @@ function makeStick(element, horizontal, onChange) {
     onChange(0, 0);
   };
   const follow = (event) => {
-    const box = element.getBoundingClientRect();
     const radius = (horizontal ? box.width : box.height) / 2;
     const dx = event.clientX - (box.left + box.width / 2);
     const dy = horizontal ? 0 : event.clientY - (box.top + box.height / 2);
-    const scale = Math.min(1, radius / (Math.hypot(dx, dy) || 1));
-    knob.style.transform = "translate(" + dx * scale * 0.65 + "px," + dy * scale * 0.65 + "px)";
-    const v = stickVector(dx, dy, radius, STICK_DEAD_ZONE);
+    const v = stickVector(dx, dy, radius);
+    // La perilla llega al borde justo cuando la orden llega a 100 %.
+    const travel = (horizontal ? box.width : box.height) / 2 - knob.offsetWidth / 2;
+    knob.style.transform = "translate(" + v.x * travel + "px," + -v.y * travel + "px)";
     onChange(v.x, v.y);
   };
   element.addEventListener("pointerdown", (event) => {
@@ -474,6 +499,7 @@ function makeStick(element, horizontal, onChange) {
       return;
     }
     pointer = event.pointerId;
+    box = element.getBoundingClientRect();
     element.setPointerCapture(pointer);
     element.classList.add("active");
     follow(event);
