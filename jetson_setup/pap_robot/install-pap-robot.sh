@@ -27,6 +27,7 @@ install -m 0755 "$script_dir/pap-lidar-start.sh" /opt/pap-robot/
 install -m 0755 "$script_dir/pap-sensor-watchdog.sh" /opt/pap-robot/
 install -m 0755 "$script_dir/pap-eth-static.sh" /opt/pap-robot/
 install -m 0755 "$script_dir/pap-battery-guard.sh" /opt/pap-robot/
+install -m 0755 "$script_dir/pap-clock-floor.sh" /opt/pap-robot/
 # Parámetros SLAM PAP: copia de los de HiWonder con menos recálculo del mapa y
 # más escaneos durante los giros. PAP_SLAM_PROFILE=original en el servicio revierte.
 hiwonder_slam=/home/ubuntu/ros2_ws/src/slam/config/slam.yaml
@@ -48,6 +49,7 @@ install -m 0644 "$script_dir/pap-slam.service" /etc/systemd/system/
 install -m 0644 "$script_dir/pap-sensor-watchdog.service" /etc/systemd/system/
 install -m 0644 "$script_dir/pap-eth-static.service" /etc/systemd/system/
 install -m 0644 "$script_dir/pap-battery-guard.service" /etc/systemd/system/
+install -m 0644 "$script_dir/pap-clock-floor.service" "$script_dir/pap-clock-floor.timer" "$script_dir/pap-clock-save.service" /etc/systemd/system/
 # El puente escribe aquí nav_mode.json y default_map con archivo temporal: necesita
 # ser dueño de la carpeta, no sólo de los archivos.
 install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot
@@ -79,7 +81,7 @@ fi
 
 systemctl daemon-reload
 systemctl disable --now start_app_node.service || true
-systemctl enable pap-robot-core.service pap-yolo.service pap-jetauto-bridge.service pap-slam.service pap-sensor-watchdog.service pap-eth-static.service pap-battery-guard.service
+systemctl enable pap-robot-core.service pap-yolo.service pap-jetauto-bridge.service pap-slam.service pap-sensor-watchdog.service pap-eth-static.service pap-battery-guard.service pap-clock-floor.service pap-clock-floor.timer
 systemctl restart pap-robot-core.service
 systemctl start pap-yolo.service pap-slam.service pap-jetauto-bridge.service pap-sensor-watchdog.service pap-battery-guard.service
 

@@ -6,6 +6,7 @@ import json
 import math
 import os
 import signal
+import socket
 import threading
 import time
 import zipfile
@@ -98,8 +99,11 @@ DRIVE_REAR_MAX_MPS = 0.10
 DRIVE_REAR_ANGLE_DEG = 120.0
 DRIVE_SECTOR_HALF_DEG = 35.0
 DRIVE_REACTION_S = 0.35         # a más velocidad, el freno actúa desde más lejos
-DRIVE_COMMAND_TTL_S = 0.45      # sin una orden nueva en este tiempo, el robot se detiene
-DRIVE_PERIOD_S = 0.08
+# La app manda el joystick a 20 Hz por WebSocket. Sin una orden nueva en este
+# tiempo (6 órdenes perdidas seguidas) el robot se detiene solo.
+DRIVE_COMMAND_TTL_S = float(os.environ.get("PAP_DRIVE_TTL_S", "0.30"))
+DRIVE_PERIOD_S = 0.05           # 20 Hz; una orden nueva se publica al instante, sin esperar
+DRIVE_STATS_SIZE = 400
 # Arranque suave al manejar: evita el pico de corriente de ir de 0 a tope de golpe.
 # Sólo limita la orden que pide más velocidad; frenar sigue siendo inmediato.
 DRIVE_LINEAR_ACCEL_MPS2 = 0.30
@@ -310,6 +314,12 @@ class JetAutoBridge(Node):
         self.drive_active = False
         self.drive_block_reason = None
         self.drive_grid = (None, None)
+        # Despierta al trabajador de manejo en cuanto llega una orden nueva.
+        self.drive_wake = threading.Event()
+        self.drive_received_at = 0.0
+        self.drive_seq = 0
+        self.drive_stats = deque(maxlen=DRIVE_STATS_SIZE)      # ms: orden recibida -> publicada
+        self.drive_handle_ms = deque(maxlen=DRIVE_STATS_SIZE)  # ms: manejo HTTP de /drive
 
         self.cmd_pub = self.create_publisher(Twist, "/controller/cmd_vel", 1)
         self.initial_pose_pub = self.create_publisher(PoseWithCovarianceStamped, "/initialpose", 1)
@@ -652,6 +662,7 @@ class JetAutoBridge(Node):
             self.mission_cancel.set()
         with self.state_lock:
             self.stop_generation += 1
+        self.drive_wake.set()  # el trabajador de manejo sale ya, sin esperar su periodo
         for _ in range(5):
             self._publish()
             time.sleep(0.03)
@@ -921,21 +932,21 @@ class JetAutoBridge(Node):
             msg = self.map_msg
             fresh = self._map_fresh(10.0)
             cached_msg, grid = self.drive_grid
-        if msg is None or not fresh:
+        if msg is None or not fresh or speed < 0.005:
             return None
         if cached_msg is not msg:
             grid = nav.Grid.from_msg(msg)
             with self.state_lock:
                 self.drive_grid = (msg, grid)
         try:
-            x, y, yaw = self._map_pose()
+            x, y, yaw = self._map_pose(timeout_s=0.0)
         except RuntimeError:
             return None
         # Mientras se mapea con SLAM lo desconocido es justo lo que se explora;
         # con un mapa guardado sólo se puede ir por espacio libre conocido.
         return nav.drive_block(grid, x, y, yaw + math.radians(direction), speed, allow_unknown=not self.static_map)
 
-    def drive(self, linear, angular, lateral=0.0):
+    def drive(self, linear, angular, lateral=0.0, received_at=None):
         linear, angular, lateral = float(linear), float(angular), float(lateral)
         if not (math.isfinite(linear) and math.isfinite(angular) and math.isfinite(lateral)):
             raise ValueError("Velocidad inválida")
@@ -952,7 +963,10 @@ class JetAutoBridge(Node):
                 self.drive_until = 0.0
             else:
                 self.drive_cmd = (linear, angular, lateral)
-                self.drive_until = time.monotonic() + DRIVE_COMMAND_TTL_S
+                now = time.monotonic()
+                self.drive_until = now + DRIVE_COMMAND_TTL_S
+                self.drive_received_at = received_at if received_at is not None else now
+                self.drive_seq += 1
             start_worker = not reason and not self.drive_active
         if reason:
             return {"ok": True, "moving": False, "blocked": reason}
@@ -962,6 +976,8 @@ class JetAutoBridge(Node):
             with self.state_lock:
                 self.drive_active = True
             threading.Thread(target=self._drive_worker, daemon=True).start()
+        else:
+            self.drive_wake.set()
         return {"ok": True, "moving": True, "blocked": None, "linear": linear, "angular": angular, "lateral": lateral}
 
     def _drive_worker(self):
@@ -969,6 +985,7 @@ class JetAutoBridge(Node):
         with self.state_lock:
             generation = self.stop_generation
         sent_linear = sent_angular = sent_lateral = 0.0
+        published_seq = None
         try:
             while True:
                 with self.state_lock:
@@ -978,6 +995,7 @@ class JetAutoBridge(Node):
                     if time.monotonic() > self.drive_until:
                         break
                     linear, angular, lateral = self.drive_cmd
+                    seq, received_at = self.drive_seq, self.drive_received_at
                 self._motion_precheck()
                 block = self._drive_block(linear, angular, lateral)
                 if block:
@@ -989,7 +1007,12 @@ class JetAutoBridge(Node):
                 sent_angular = ramp_toward(sent_angular, angular, DRIVE_ANGULAR_ACCEL_RPS2 * DRIVE_PERIOD_S)
                 sent_lateral = ramp_toward(sent_lateral, lateral, DRIVE_LINEAR_ACCEL_MPS2 * DRIVE_PERIOD_S)
                 self._publish(sent_linear, sent_angular, sent_lateral)
-                time.sleep(DRIVE_PERIOD_S)
+                if seq != published_seq:
+                    published_seq = seq
+                    self.drive_stats.append((time.monotonic() - received_at) * 1000.0)
+                # Duerme hasta el siguiente periodo o hasta que llegue otra orden.
+                self.drive_wake.wait(DRIVE_PERIOD_S)
+                self.drive_wake.clear()
         except Exception as exc:
             reason = str(exc)
             with self.state_lock:
@@ -1000,6 +1023,22 @@ class JetAutoBridge(Node):
                 self.drive_until = 0.0
             self.motion_lock.release()
             self.stop(reason, cancel_mission=False)
+
+    def drive_latency(self):
+        """Percentiles (ms) de orden recibida -> /controller/cmd_vel y del manejo HTTP."""
+        def summary(values):
+            values = sorted(values)
+            if not values:
+                return {"n": 0}
+            pick = lambda q: round(values[min(len(values) - 1, int(q * (len(values) - 1) + 0.5))], 2)
+            return {"n": len(values), "p50": pick(0.50), "p95": pick(0.95), "max": round(values[-1], 2)}
+        return {
+            "ok": True,
+            "receive_to_publish_ms": summary(list(self.drive_stats)),
+            "http_handle_ms": summary(list(self.drive_handle_ms)),
+            "ttl_s": DRIVE_COMMAND_TTL_S,
+            "period_s": DRIVE_PERIOD_S,
+        }
 
     def camera_pan_to(self, position):
         """Mueve el motor de la cámara a una posición, sin saltos bruscos."""
@@ -1245,10 +1284,15 @@ class JetAutoBridge(Node):
         saved["observations"] = observations
         return saved
 
-    def _map_pose(self):
+    def _map_pose(self, timeout_s=0.35):
+        """Pose en el mapa. timeout_s=0 no espera: sin localización falla al instante.
+
+        El manejo manual y /map/live usan 0: esperar 0.35 s por una transformación
+        que no existe (mapa cargado pero robot sin ubicar) frenaba cada orden.
+        """
         try:
             transform = self.tf_buffer.lookup_transform(
-                "map", "base_footprint", Time(), timeout=Duration(seconds=0.35)
+                "map", "base_footprint", Time(), timeout=Duration(seconds=timeout_s)
             )
         except TransformException as exc:
             raise RuntimeError("No está disponible la pose global map→base_footprint: %s" % exc)
@@ -2189,7 +2233,7 @@ class JetAutoBridge(Node):
             "robot": None,
         }
         try:
-            x, y, yaw = self._map_pose()
+            x, y, yaw = self._map_pose(timeout_s=0.0)
             result["robot"] = {"x_m": round(x, 3), "y_m": round(y, 3), "yaw_rad": round(yaw, 3)}
         except RuntimeError:
             pass
@@ -2388,8 +2432,21 @@ BRIDGE = None
 
 
 class ApiHandler(BaseHTTPRequestHandler):
+    # HTTP/1.1: la app (pap-kids) reutiliza una sola conexión para las órdenes de
+    # manejo en vez de abrir una por orden. Todas las respuestas llevan Content-Length.
+    protocol_version = "HTTP/1.1"
+    timeout = 60  # una conexión inactiva se cierra sola
+
+    def setup(self):
+        super().setup()
+        self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
     def log_message(self, fmt, *args):
-        BRIDGE.get_logger().info("HTTP " + (fmt % args))
+        # Una línea por orden de manejo (20 por segundo) sólo gasta CPU y disco.
+        line = fmt % args
+        if "POST /drive " in line or "GET /status " in line or "GET /camera.jpg " in line:
+            return
+        BRIDGE.get_logger().info("HTTP " + line)
 
     def _send(self, code, payload):
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -2416,6 +2473,8 @@ class ApiHandler(BaseHTTPRequestHandler):
             self._send(200, {"ok": True, "service": "pap-jetauto-bridge"})
         elif self.path == "/status":
             self._send(200, BRIDGE.status())
+        elif self.path == "/drive/latency":
+            self._send(200, BRIDGE.drive_latency())
         elif self.path == "/see":
             try:
                 self._send(200, BRIDGE.see())
@@ -2462,6 +2521,7 @@ class ApiHandler(BaseHTTPRequestHandler):
             self._send(404, {"ok": False, "error": "Ruta inexistente"})
 
     def do_POST(self):
+        received_at = time.monotonic()
         try:
             body = self._body()
             if self.path == "/stop":
@@ -2475,7 +2535,9 @@ class ApiHandler(BaseHTTPRequestHandler):
             elif self.path == "/turn":
                 result = BRIDGE.turn(body["degrees"], body.get("speed_rps", 0.35))
             elif self.path == "/drive":
-                result = BRIDGE.drive(body["linear_mps"], body["angular_rps"], body.get("lateral_mps", 0.0))
+                result = BRIDGE.drive(body["linear_mps"], body["angular_rps"], body.get("lateral_mps", 0.0),
+                                      received_at=received_at)
+                BRIDGE.drive_handle_ms.append((time.monotonic() - received_at) * 1000.0)
             elif self.path == "/camera/pan":
                 result = BRIDGE.camera_pan_to(body["position"])
             elif self.path == "/map/save":

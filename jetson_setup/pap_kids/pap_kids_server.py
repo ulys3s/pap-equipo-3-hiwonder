@@ -19,12 +19,14 @@ import unicodedata
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zlib
 import base64
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import ask_ai
+import drive_socket
 import mission_rules
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")
@@ -341,6 +343,10 @@ MAX_BODY_BYTES = 65536
 
 class KidsHandler(BaseHTTPRequestHandler):
     server_version = "PAPKids/1.0"
+    # HTTP/1.1: el celular reutiliza conexiones para estado, cámara y paro en vez de
+    # abrir una por petición. Todas las respuestas llevan Content-Length.
+    protocol_version = "HTTP/1.1"
+    timeout = 60
     demo = None
     see_limiter = RateLimiter(SEE_MIN_INTERVAL_S)
     adult = mission_rules.AdultGate(None)
@@ -774,8 +780,27 @@ class KidsHandler(BaseHTTPRequestHandler):
         except (urllib.error.URLError, OSError) as exc:
             return self._send(502, {"ok": False, "error": "La API del robot no responde: %s" % exc})
 
+    def _drive_link(self):
+        if self.demo is not None:
+            return drive_socket.DemoLink(self.demo)
+        parsed = urllib.parse.urlsplit(BRIDGE_URL)
+        return drive_socket.BridgeLink(parsed.hostname or "127.0.0.1", parsed.port or 80)
+
+    def _drive_latency(self):
+        report = drive_socket.latency_report()
+        if self.demo is None:
+            try:
+                report["bridge"] = self._bridge_get("/drive/latency", timeout=2.0)
+            except (urllib.error.URLError, OSError, ValueError) as exc:
+                report["bridge"] = {"ok": False, "error": str(exc)}
+        return self._send(200, dict(report, ok=True))
+
     def _route(self, method):
         path = self.path.split("?", 1)[0]
+        if path == "/api/drive/ws" and method == "GET":
+            return drive_socket.serve(self, self.adult.check, self._drive_link())
+        if path == "/api/drive/latency" and method == "GET":
+            return self._drive_latency()
         if path in PROXY_ROUTES:
             return self._proxy(method, path)
         if path == "/api/ask":
@@ -805,6 +830,7 @@ class KidsHandler(BaseHTTPRequestHandler):
         except ValueError:
             length = 0
         if length > MAX_BODY_BYTES:
+            self.close_connection = True  # el cuerpo sin leer no puede quedar en la conexión
             return self._send(413, {"ok": False, "error": "Solicitud demasiado grande."})
         self.body = self.rfile.read(length) if length > 0 else b""
         self._route("POST")

@@ -1,13 +1,21 @@
 "use strict";
 
-// Manejo manual (control remoto). Mientras se usa un joystick, la app manda una
-// orden cada 150 ms; el puente se detiene solo si deja de recibirlas (0.45 s)
-// y revisa el LiDAR antes de cada paso. No necesita mapa: si hay uno cargado y el
-// robot está ubicado, además evita las paredes del mapa.
+// Manejo manual (control remoto). Mientras se usa un joystick, la app manda la
+// orden 20 veces por segundo (y al instante cuando cambia) por un WebSocket que se
+// abre al entrar a Manejar; el puente se detiene solo si deja de recibirlas
+// (0.30 s) y revisa el LiDAR antes de cada paso. No necesita mapa: si hay uno
+// cargado y el robot está ubicado, además evita las paredes del mapa.
 //
-// Nunca hay dos órdenes en camino. Cada una tiene un tope corto; si falla se
-// reintenta con espera creciente y, tras varias, se suelta el mando y se avisa.
-const DRIVE_SEND_MS = 150;
+// Sin WebSocket (robot simulado o red que lo bloquea) se usa HTTP como antes:
+// nunca hay dos órdenes en camino; si una falla se reintenta con espera creciente
+// y, tras varias, se suelta el mando y se avisa.
+const DRIVE_SEND_MS = 50;
+const DRIVE_MIN_GAP_MS = 25;     // un cambio del joystick sale ya, pero no más seguido que esto
+const WS_SLOW_MS = 400;          // sin respuesta en este tiempo: "conexión lenta"
+const WS_LOST_MS = 1200;         // sin respuesta en este tiempo: se suelta el mando
+const WS_STOP_CONFIRM_MS = 400;  // si el paro por WebSocket no se confirma, se repite por HTTP
+const WS_PING_MS = 10000;
+const WS_RETRY_MS = 3000;
 const DRIVE_TIMEOUT_MS = 700;
 const DRIVE_MAX_FAILS = 3;
 const DRIVE_BACKOFF_MS = 150;
@@ -23,6 +31,152 @@ const DRIVE_CAMERA_MS = 250;
 // inputs: lo que el usuario sostiene ahora. latched: se soltó solo (error o conexión)
 // y no vuelve a arrancar hasta que suelte los mandos.
 const dui = { cmd: null, inputs: { x: 0, y: 0, turn: 0 }, latched: false, camera: { position: CAMERA_CENTER, rate: 0, timer: null, sending: false }, timer: null, sending: false, stopAfterSend: false, fails: 0, retryAt: 0, blocked: null, mode: "camera", cameraBusy: false };
+
+// --- Canal rápido de manejo (WebSocket) ----------------------------------------
+const ds = { ws: null, ready: false, authToken: null, seq: 0, sent: new Map(), lastAckAt: 0,
+  rtts: [], lastRtt: null, lastSendAt: 0, retryAt: 0, pingTimer: null, stopTimer: null };
+
+function driveSocketUrl() {
+  const base = robotLink.base || location.origin;
+  return base.replace(/^http/, "ws") + "/api/drive/ws";
+}
+
+function socketReady() {
+  return !!ds.ws && ds.ready && ds.ws.readyState === 1 && ds.authToken === mui.adultToken;
+}
+
+function openDriveSocket() {
+  if (ds.ws || robotLink.mode === "browser-demo" || !robotLink.base && !location.protocol.startsWith("http")) return;
+  if (!adultTokenValid() || Date.now() < ds.retryAt || typeof WebSocket === "undefined") return;
+  let ws;
+  try { ws = new WebSocket(driveSocketUrl()); } catch (e) { ds.retryAt = Date.now() + WS_RETRY_MS; return; }
+  ds.ws = ws;
+  ds.ready = false;
+  ws.onopen = () => {
+    sendSocketAuth();
+    ds.pingTimer = setInterval(() => { if (ws.readyState === 1) ws.send('{"t":"ping"}'); }, WS_PING_MS);
+  };
+  ws.onmessage = (event) => {
+    let msg;
+    try { msg = JSON.parse(event.data); } catch (e) { return; }
+    onSocketMessage(msg);
+  };
+  ws.onclose = () => {
+    clearInterval(ds.pingTimer);
+    const wasDriving = ds.ws === ws && !!dui.cmd && ds.ready;
+    if (ds.ws === ws) { ds.ws = null; ds.ready = false; ds.authToken = null; ds.sent.clear(); }
+    ds.retryAt = Date.now() + WS_RETRY_MS;
+    if (wasDriving) {
+      // El servidor ya frenó al perder la conexión; aquí se suelta el mando.
+      driveFeedback("📡 Se perdió la conexión. El robot se frena solo; vuelve a intentarlo.", "bad");
+      dui.blocked = { reason: "sin conexión", linear: 0, lateral: 0 };
+      abortDrive();
+    }
+    renderDriveLatency();
+  };
+}
+
+function sendSocketAuth() {
+  if (!ds.ws || ds.ws.readyState !== 1) return;
+  ds.authPending = mui.adultToken;
+  ds.ws.send(JSON.stringify({ t: "auth", token: mui.adultToken }));
+}
+
+function closeDriveSocket() {
+  if (!ds.ws) return;
+  const ws = ds.ws;
+  ds.ws = null;
+  ds.ready = false;
+  ds.authToken = null;
+  try { ws.close(); } catch (e) { /* ya cerrado */ }
+}
+
+function onSocketMessage(msg) {
+  if (msg.t === "auth") {
+    ds.ready = !!msg.ok;
+    ds.authToken = msg.ok ? ds.authPending : null;
+    renderDriveLatency();
+    return;
+  }
+  if (msg.t === "stopped") {
+    clearTimeout(ds.stopTimer);
+    ds.stopTimer = null;
+    return;
+  }
+  if (msg.t === "cam") {
+    if (!msg.ok) { driveFeedback("📷 " + msg.error, "bad"); cameraRate(0); }
+    return;
+  }
+  if (msg.t !== "ack") return;
+  const sentAt = ds.sent.get(msg.seq);
+  // Las respuestas llegan en orden: las anteriores a ésta ya no van a llegar.
+  for (const key of ds.sent.keys()) { if (key <= msg.seq) ds.sent.delete(key); }
+  ds.lastAckAt = performance.now();
+  if (sentAt != null) {
+    ds.lastRtt = Math.round(ds.lastAckAt - sentAt);
+    ds.rtts.push(ds.lastRtt);
+    if (ds.rtts.length > 40) ds.rtts.shift();
+  }
+  if (!dui.cmd) return;  // ya se soltó el mando
+  if (!msg.ok) {
+    if (/ya se está moviendo/.test(msg.error || "")) return;
+    if (msg.status >= 502 && msg.status <= 504) {
+      driveFeedback("📡 El robot no responde. Se frena solo.", "bad");
+      dui.blocked = { reason: "sin conexión", linear: 0, lateral: 0 };
+    } else {
+      driveFeedback("❌ " + msg.error, "bad");
+    }
+    abortDrive();
+    return;
+  }
+  dui.blocked = msg.blocked ? { reason: msg.blocked, linear: dui.cmd.linear, lateral: dui.cmd.lateral } : null;
+  if (msg.blocked) driveFeedback("⛔ " + msg.blocked + ". Prueba otra dirección.", "bad");
+  else driveFeedback("🚗 Manejando…", "good");
+}
+
+function driveVelocities(cmd) {
+  const speed = +$("drive-speed").value;
+  return {
+    linear_mps: +(cmd.linear * speed).toFixed(3),
+    lateral_mps: +(cmd.lateral * speed).toFixed(3),
+    angular_rps: +(cmd.angular * DRIVE_TURN_RPS).toFixed(3),
+  };
+}
+
+function sendDriveSocket() {
+  const now = performance.now();
+  // Sin colas: si el Wi-Fi retiene lo anterior no se apila otra orden vieja.
+  if (ds.ws.bufferedAmount > 200) return;
+  const oldest = ds.sent.size ? Math.min(...ds.sent.values()) : null;
+  if (oldest != null && now - oldest > WS_LOST_MS) {
+    driveFeedback("📡 Se perdió la conexión. El robot se frena solo; vuelve a intentarlo.", "bad");
+    dui.blocked = { reason: "sin conexión", linear: 0, lateral: 0 };
+    abortDrive();
+    closeDriveSocket();
+    return;
+  }
+  if (oldest != null && now - oldest > WS_SLOW_MS) driveFeedback("📡 Conexión lenta…", "warn");
+  const v = driveVelocities(dui.cmd);
+  ds.seq += 1;
+  ds.sent.set(ds.seq, now);
+  ds.lastSendAt = now;
+  ds.ws.send(JSON.stringify({ t: "drive", seq: ds.seq, l: v.linear_mps, s: v.lateral_mps, a: v.angular_rps, rtt: ds.lastRtt }));
+}
+
+function renderDriveLatency() {
+  const el = $("drive-latency");
+  if (!el) return;
+  if (!socketReady()) {
+    el.textContent = robotLink.mode === "browser-demo" ? "📶 Simulado" : "📶 HTTP";
+    el.className = "chip chip-edit";
+    return;
+  }
+  const sorted = ds.rtts.slice().sort((a, b) => a - b);
+  const median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : null;
+  el.textContent = "📶 " + (median == null ? "Rápido" : median + " ms");
+  el.className = "chip " + (median == null || median < 100 ? "chip-ready" : "chip-locked");
+  el.title = "Ida y vuelta celular → robot → celular de las órdenes de manejo";
+}
 
 // Dos formas de manejar: "camera" (sin mapa, se ve lo que ve el robot) y "map"
 // (con un mapa cargado y el robot ubicado, se ve el mapa en tiempo real).
@@ -136,23 +290,27 @@ function renderDrive() {
   link.textContent = state.status ? "🟢 Conectado" : "🔴 Desconectado";
   link.className = "chip " + (state.status ? "chip-ready" : "chip-stop");
   const left = Math.max(0, Math.round((mui.adultExpires - Date.now()) / 1000));
+  if (driveActive() && adultTokenValid()) {
+    openDriveSocket();
+    if (ds.ws && ds.ws.readyState === 1 && ds.authToken !== mui.adultToken && ds.authPending !== mui.adultToken) sendSocketAuth();
+  } else if (!dui.cmd) {
+    closeDriveSocket();
+  }
+  renderDriveLatency();
   $("drive-adult-status").textContent = adultTokenValid()
     ? "🔓 Desbloqueado por " + formatTime(left) + "." : "🔒 Bloqueado. El desbloqueo dura 30 minutos.";
   if (!adultTokenValid() && dui.cmd) abortDrive();
 }
 
 async function sendDrive() {
-  if (!dui.cmd || dui.sending || Date.now() < dui.retryAt) return;
+  if (!dui.cmd) return;
+  if (socketReady() && !dui.sending) return sendDriveSocket();
+  if (dui.sending || Date.now() < dui.retryAt) return;
   dui.sending = true;
-  const speed = +$("drive-speed").value;
   const cmd = dui.cmd;
   try {
-    const result = await postJson("/api/drive", {
-      token: mui.adultToken,
-      linear_mps: +(cmd.linear * speed).toFixed(3),
-      lateral_mps: +(cmd.lateral * speed).toFixed(3),
-      angular_rps: cmd.angular * DRIVE_TURN_RPS,
-    }, { timeoutMs: DRIVE_TIMEOUT_MS, allowDuplicate: true });
+    const result = await postJson("/api/drive", { token: mui.adultToken, ...driveVelocities(cmd) },
+      { timeoutMs: DRIVE_TIMEOUT_MS, allowDuplicate: true });
     dui.fails = 0;
     dui.retryAt = 0;
     if (dui.cmd !== cmd) return;  // ya se soltó la flecha
@@ -192,6 +350,17 @@ function handleDriveError(e) {
 }
 
 function sendStop() {
+  if (socketReady()) {
+    // Por el mismo WebSocket llega después de la última orden de manejo, nunca antes.
+    ds.ws.send('{"t":"stop"}');
+    clearTimeout(ds.stopTimer);
+    ds.stopTimer = setTimeout(() => { ds.stopTimer = null; sendStopHttp(); }, WS_STOP_CONFIRM_MS);
+    return;
+  }
+  sendStopHttp();
+}
+
+function sendStopHttp() {
   robotStop().catch(() => {
     driveFeedback("⚠️ No pude confirmar el paro. Usa el interruptor físico.", "bad");
   });
@@ -228,7 +397,13 @@ function syncDrive() {
     dui.latched = false;
     releaseDrive();
   } else if (!dui.latched) {
-    if (dui.cmd) applyInputs(); else pressDrive();
+    if (!dui.cmd) {
+      pressDrive();
+    } else {
+      applyInputs();
+      // El cambio sale ya, sin esperar al siguiente envío periódico.
+      if (socketReady() && performance.now() - ds.lastSendAt >= DRIVE_MIN_GAP_MS) sendDriveSocket();
+    }
   }
 }
 
@@ -346,6 +521,12 @@ function cameraLimits() {
 
 async function sendCamera(position) {
   const cam = dui.camera;
+  if (socketReady()) {
+    if (ds.ws.bufferedAmount > 200) return;
+    ds.ws.send(JSON.stringify({ t: "cam", pos: Math.round(position) }));
+    cam.sent = Math.round(position);
+    return;
+  }
   if (cam.sending) return;
   cam.sending = true;
   try {
@@ -436,7 +617,9 @@ document.addEventListener("keyup", (event) => {
 });
 window.addEventListener("blur", stopEverything);
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopEverything(); });
-document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => { if (!driveActive()) stopEverything(); }));
+document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => {
+  if (!driveActive()) { stopEverything(); closeDriveSocket(); }
+}));
 
 $("drive-speed").addEventListener("input", () => setDriveSpeed($("drive-speed").value));
 document.querySelectorAll(".speed-preset").forEach((b) => b.addEventListener("click", () => setDriveSpeed(b.dataset.speed)));

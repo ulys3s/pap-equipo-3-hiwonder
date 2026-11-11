@@ -119,7 +119,7 @@ async function sendRobotRequest(path, options) {
 
 // Paro fiable: reintenta con espera creciente hasta que el robot lo confirme. Si
 // ya hay uno en curso se manda otro al terminar, porque una orden de manejo pudo
-// haber llegado después. Sin red, el puente igual frena solo a los 0.45 s.
+// haber llegado después. Sin red, el puente igual frena solo a los 0.30 s.
 const stopLink = { running: null, again: false };
 
 async function robotStopOnce() {

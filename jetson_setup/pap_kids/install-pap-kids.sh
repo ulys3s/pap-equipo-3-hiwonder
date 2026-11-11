@@ -12,6 +12,7 @@ install -d -m 0755 /opt/pap-kids /opt/pap-kids/web
 install -m 0755 "$script_dir/pap_kids_server.py" /opt/pap-kids/
 install -m 0644 "$script_dir/mission_rules.py" /opt/pap-kids/
 install -m 0644 "$script_dir/ask_ai.py" /opt/pap-kids/
+install -m 0644 "$script_dir/drive_socket.py" /opt/pap-kids/
 install -m 0644 "$script_dir"/web/* /opt/pap-kids/web/
 install -m 0644 "$script_dir/pap-kids.service" /etc/systemd/system/
 

@@ -32,17 +32,21 @@ scp "${ssh_opts[@]}" -q \
   "$here/pap_robot/pap-sensor-watchdog.sh" "$here/pap_robot/pap-sensor-watchdog.service" \
   "$here/pap_robot/pap-eth-static.sh" "$here/pap_robot/pap-eth-static.service" \
   "$here/pap_robot/pap-battery-guard.sh" "$here/pap_robot/pap-battery-guard.service" \
+  "$here/pap_robot/pap-clock-floor.sh" "$here/pap_robot/pap-clock-floor.service" \
+  "$here/pap_robot/pap-clock-floor.timer" "$here/pap_robot/pap-clock-save.service" \
   "$here/pap_telegram/pap_telegram.py" "$here/pap_voice/pap_voice.py" \
   "$here/pap_kids/pap_kids_server.py" "$here/pap_kids/mission_rules.py" "$here/pap_kids/ask_ai.py" \
+  "$here/pap_kids/drive_socket.py" \
   "$scp_host:$stage/"
 scp "${ssh_opts[@]}" -q "$here"/pap_kids/web/* "$scp_host:$stage/web/"
 ssh -t "${ssh_opts[@]}" "$host" "set -e
   sudo install -m 0755 $stage/jetauto_bridge.py /opt/pap-robot/
   sudo install -m 0644 $stage/pap_navigation.py $stage/pap_robot_core.launch.py /opt/pap-robot/
-  sudo install -m 0755 $stage/pap-lidar-start.sh $stage/pap-sensor-watchdog.sh $stage/pap-eth-static.sh $stage/pap-battery-guard.sh /opt/pap-robot/
-  sudo install -m 0644 $stage/pap-sensor-watchdog.service $stage/pap-eth-static.service $stage/pap-battery-guard.service /etc/systemd/system/
+  sudo install -m 0755 $stage/pap-lidar-start.sh $stage/pap-sensor-watchdog.sh $stage/pap-eth-static.sh $stage/pap-battery-guard.sh $stage/pap-clock-floor.sh /opt/pap-robot/
+  sudo install -m 0644 $stage/pap-sensor-watchdog.service $stage/pap-eth-static.service $stage/pap-battery-guard.service \
+    $stage/pap-clock-floor.service $stage/pap-clock-floor.timer $stage/pap-clock-save.service /etc/systemd/system/
   sudo install -m 0755 $stage/pap_kids_server.py /opt/pap-kids/
-  sudo install -m 0644 $stage/mission_rules.py $stage/ask_ai.py /opt/pap-kids/
+  sudo install -m 0644 $stage/mission_rules.py $stage/ask_ai.py $stage/drive_socket.py /opt/pap-kids/
   sudo install -m 0644 $stage/web/* /opt/pap-kids/web/
   sudo install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot
   sudo systemctl daemon-reload
@@ -54,6 +58,8 @@ ssh -t "${ssh_opts[@]}" "$host" "set -e
   sudo cp $stage/pap_voice.py /opt/pap-voice/pap_voice.py
   sudo systemctl restart pap-telegram pap-voice
   sudo systemctl enable --now pap-battery-guard
+  sudo systemctl enable --now pap-clock-floor.service pap-clock-floor.timer
+  sudo /opt/pap-robot/pap-clock-floor.sh save
   rm -rf $stage
   sleep 6
   curl -s -m 5 127.0.0.1:8080/config.json && echo && echo 'Listo: recarga la app en el navegador.'"

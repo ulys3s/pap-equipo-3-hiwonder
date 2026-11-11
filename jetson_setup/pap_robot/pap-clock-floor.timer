@@ -1,0 +1,10 @@
+[Unit]
+Description=PAP: guarda la hora cada hora (para el arranque sin red)
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=1h
+Unit=pap-clock-save.service
+
+[Install]
+WantedBy=timers.target
