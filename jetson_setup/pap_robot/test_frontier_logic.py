@@ -32,9 +32,10 @@ def make_map(values, resolution=0.05):
 
 def main():
     planner = object.__new__(MODULE.JetAutoBridge)
-    assert MODULE.MIN_MOTION_BATTERY_MV == 10230
-    assert MODULE.MIN_INSPECTION_BATTERY_MV == 10230
-    assert MODULE.EXPLORE_SPEED_MPS == 0.08
+    assert MODULE.MIN_MOTION_BATTERY_MV == MODULE.BATTERY_EMPTY_MV == 10800
+    assert MODULE.MIN_INSPECTION_BATTERY_MV == 10800
+    assert MODULE.EXPLORE_SPEED_MPS == 0.12
+    assert abs(MODULE.auto_stop_distance(0.12) - 0.30) < 0.01  # como el paro fijo de antes
     assert MODULE.EXPLORE_SEGMENT_M == 0.10
 
     partial = np.full((60, 60), -1, dtype=np.int16)

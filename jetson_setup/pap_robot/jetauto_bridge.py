@@ -48,6 +48,9 @@ ARM_MAX_SECONDS = 930
 # Distancias LiDAR medidas desde el sensor. El robot empieza a maniobrar antes
 # de estos límites y los usa como paro duro, no como punto inicial de frenado.
 FRONT_HARD_STOP_M = 0.30
+# Rutas y mapeo: el paro al frente crece con la velocidad (reacción + frenado) desde
+# esta base. A 12 cm/s queda en ~30 cm, como antes; a 25 cm/s en ~38 cm.
+AUTO_STOP_BASE_M = float(os.environ.get("PAP_AUTO_STOP_BASE_M", "0.25"))
 SIDE_HARD_STOP_M = 0.20
 FRONT_MANEUVER_M = 0.42
 SIDE_MANEUVER_M = 0.27
@@ -103,7 +106,7 @@ ROUTE_HEARTBEAT_S = 5.0
 # por segundo) y se ajusta sin tocar código con PAP_DRIVE_MAX_MPS.
 DRIVE_MAX_LINEAR_MPS = float(os.environ.get("PAP_DRIVE_MAX_MPS", "0.45"))
 DRIVE_MAX_ANGULAR_RPS = 1.5
-AUTO_MAX_MPS = float(os.environ.get("PAP_AUTO_MAX_MPS", "0.20"))  # rutas, misiones, mapeo
+AUTO_MAX_MPS = float(os.environ.get("PAP_AUTO_MAX_MPS", "0.25"))  # rutas, misiones, mapeo
 # El LiDAR no da ningún punto en unos 120° hacia atrás (¿lo tapa el propio robot?).
 # Mientras no se aclare, hacia atrás se va despacio: el freno podría no ver nada ahí.
 DRIVE_REAR_MAX_MPS = 0.10
@@ -152,8 +155,10 @@ CAMERA_TOGGLE_SERVICES = ("toggle_depth", "toggle_color")
 EXPLORE_STOP_BATTERY_PERCENT = int(os.environ.get("PAP_EXPLORE_STOP_BATTERY_PERCENT", "10"))
 EXPLORE_MAX_DISTANCE_M = 150.0   # a 8 cm/s, 30 min dan ~144 m
 EXPLORE_DEFAULT_DISTANCE_M = 25.0
+# Mapeo más rápido (antes 10/15/20 cm/s y tramos de 10/25/40 cm). El LiDAR da ~12.8
+# vueltas por segundo: a 25 cm/s el robot avanza ~2 cm entre vueltas, bien para SLAM.
 EXPLORE_SEGMENT_M = 0.10
-EXPLORE_SPEED_MPS = 0.10
+EXPLORE_SPEED_MPS = 0.12
 # Con espacio libre amplio el robot avanza tramos más largos y rápidos; cerca de
 # obstáculos vuelve al tramo corto original. Los paros duros no cambian.
 # Masa medida 3.2 kg con centro de gravedad a 45 mm: se calculó estable a 0.15 m/s.
@@ -161,12 +166,13 @@ EXPLORE_SPEED_MPS = 0.10
 # mucho espacio libre.
 EXPLORE_OPEN_FRONT_M = 1.20
 EXPLORE_OPEN_SIDE_M = 0.45
-EXPLORE_OPEN_SEGMENT_M = 0.40
-EXPLORE_OPEN_SPEED_MPS = 0.20
+EXPLORE_OPEN_SEGMENT_M = 0.60
+EXPLORE_OPEN_SPEED_MPS = 0.25
 EXPLORE_MID_FRONT_M = 0.80
-EXPLORE_MID_SEGMENT_M = 0.25
-EXPLORE_MID_SPEED_MPS = 0.15
-EXPLORE_TURN_SPEED_RPS = 0.40
+EXPLORE_MID_SEGMENT_M = 0.35
+EXPLORE_MID_SPEED_MPS = 0.20
+# Girar rápido es lo que más confunde al SLAM: 0.5 rad/s son ~2.2° por vuelta del LiDAR.
+EXPLORE_TURN_SPEED_RPS = 0.50
 EXPLORE_HEADING_TOLERANCE_DEG = 12.0
 EXPLORE_LOOKAHEAD_M = 0.40
 EXPLORE_FRONTIER_MIN_CELLS = 6
@@ -214,6 +220,12 @@ def battery_percent(millivolts):
 def drive_direction_deg(linear, lateral):
     """Hacia dónde va el robot: 0 al frente, 90 a su izquierda, ±180 atrás."""
     return math.degrees(math.atan2(lateral, linear))
+
+
+def auto_stop_distance(speed):
+    """Paro al frente para rutas y mapeo: base + lo que recorre al reaccionar y frenar."""
+    speed = abs(speed)
+    return AUTO_STOP_BASE_M + speed * DRIVE_REACTION_S + speed * speed / (2.0 * DRIVE_BRAKE_DECEL_MPS2)
 
 
 def drive_stop_distance(direction_deg, speed):
@@ -843,6 +855,7 @@ class JetAutoBridge(Node):
         if abs(distance_m) < 0.03 or abs(distance_m) > MAX_DISTANCE_M:
             raise ValueError("La distancia debe estar entre 0.03 y 2.0 m")
         speed_mps = clamp(abs(float(speed_mps)), 0.05, AUTO_MAX_MPS)
+        stop_distance = auto_stop_distance(speed_mps)
         direction = 1.0 if distance_m > 0 else -1.0
         with self.motion_lock:
             self._motion_precheck()
@@ -863,7 +876,7 @@ class JetAutoBridge(Node):
                     clearance = self._nearest(direction)
                     if clearance is None:
                         raise RuntimeError("Se perdió el LIDAR")
-                    if clearance < FRONT_HARD_STOP_M:
+                    if clearance < stop_distance:
                         raise RuntimeError("Obstáculo a %.2f m" % clearance)
                     with self.state_lock:
                         if not self._fresh(self.motion_odom_time):
@@ -1751,7 +1764,7 @@ class JetAutoBridge(Node):
                 segment = min(
                     segment_limit,
                     max_distance_m - travelled,
-                    max(0.03, front - FRONT_HARD_STOP_M),
+                    max(0.03, front - auto_stop_distance(segment_speed)),
                 )
                 if segment < 0.03 or max_distance_m - travelled < 0.03:
                     finish_reason = "límite de distancia de seguridad alcanzado"
@@ -2177,7 +2190,7 @@ class JetAutoBridge(Node):
             if action == "turn":
                 self.turn(value, speed_rps=EXPLORE_TURN_SPEED_RPS)
                 continue
-            segment = min(value, max(0.0, front - FRONT_HARD_STOP_M))
+            segment = min(value, max(0.0, front - auto_stop_distance(ROUTE_SPEED_MPS)))
             if segment < 0.03:
                 blocked += 1
                 time.sleep(1.0)
