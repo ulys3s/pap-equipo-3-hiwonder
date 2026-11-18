@@ -29,13 +29,15 @@ install -m 0755 "$script_dir/pap-eth-static.sh" /opt/pap-robot/
 install -m 0755 "$script_dir/pap-battery-guard.sh" /opt/pap-robot/
 install -m 0755 "$script_dir/pap-clock-floor.sh" /opt/pap-robot/
 # Parámetros SLAM PAP: copia de los de HiWonder con menos recálculo del mapa y
-# más escaneos durante los giros. PAP_SLAM_PROFILE=original en el servicio revierte.
+# más escaneos: uno cada 10 cm o 11° (antes 15 cm/17°), porque el mapeo ahora va
+# a 25 cm/s y gira a 0.5 rad/s. Alcance 12 m (el del LiDAR A1) para labs grandes.
+# PAP_SLAM_PROFILE=original en el servicio revierte.
 hiwonder_slam=/home/ubuntu/ros2_ws/src/slam/config/slam.yaml
 if [[ -f "$hiwonder_slam" ]]; then
   sed -E \
     -e 's/^([[:space:]]*map_update_interval:).*/\1 1.0/' \
-    -e 's/^([[:space:]]*minimum_travel_distance:).*/\1 0.15/' \
-    -e 's/^([[:space:]]*minimum_travel_heading:).*/\1 0.3/' \
+    -e 's/^([[:space:]]*minimum_travel_distance:).*/\1 0.10/' \
+    -e 's/^([[:space:]]*minimum_travel_heading:).*/\1 0.2/' \
     -e 's/^([[:space:]]*minimum_time_interval:).*/\1 0.3/' \
     "$hiwonder_slam" > /opt/pap-robot/slam_pap.yaml
   chmod 0644 /opt/pap-robot/slam_pap.yaml

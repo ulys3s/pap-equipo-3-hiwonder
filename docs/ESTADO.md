@@ -88,10 +88,30 @@ se apaga.
 
 ## Consumo
 
-En reposo el robot gasta unos 11 W (la Jetson ~5.3 W en `VDD_IN`). Para mapear más
-tiempo: Ollama, OpenClaw y `pap-voice` están apagados; la Jetson va en el modo de
-7 W de `nvpmodel`; y mientras mapea se apagan la cámara de profundidad y YOLO
-(`PAP_MAPPING_CAMERA_OFF=0` los deja encendidos), que vuelven al terminar.
+En reposo el robot gasta unos 11 W en total; la Jetson (`VDD_IN`) unos 6.7 W con todo
+encendido. Ollama, OpenClaw y `pap-voice` están apagados (`pap-telegram` ya no pide
+Ollama). Medido el 2026-11-17 en las mismas condiciones:
+
+| Cambio | Jetson (VDD_IN) | Latencia orden → `cmd_vel` p50 / p95 / máx. |
+|---|---|---|
+| Modo 15 W, cámara encendida | 6.7 W | 11 / 24 / 31 ms |
+| Modo 7 W (4 núcleos a 960 MHz, CPU al 76 %) | 6.2 W | 9 / 39 / 52 ms |
+| 15 W con la cámara de profundidad apagada | 5.4 W | — |
+
+El modo de 7 W ahorra sólo ~0.5 W y empeora los peores casos, así que la Jetson queda en
+15 W. Lo que sí rinde es apagar la cámara: mientras mapea se apagan la cámara de
+profundidad (`/depth_cam/toggle_depth` y `toggle_color`) y YOLO, y vuelven al terminar
+(`PAP_MAPPING_CAMERA_OFF=0` los deja encendidos).
+
+## LiDAR y SLAM
+
+Slamtec A1 a 13.1 Hz, 1080 lecturas por vuelta (0.33°), de 0.15 a 12 m. Detrás del robot
+no hay lecturas en ~140° (el cuerpo queda a menos de 15 cm, bajo el rango mínimo); el
+filtro de HiWonder recorta `/scan` a ±90°, y entre 90° y 105° sólo quedan rebotes del
+propio robot a 0.25–0.3 m, así que se deja como está. `slam_pap.yaml`: alcance 12 m,
+mapa cada 1 s, un escaneo cada 10 cm o 11° (antes 15 cm/17°). El mapeo va a 12/20/25
+cm/s con tramos de 10/35/60 cm y giros a 0.5 rad/s; el paro al frente es 0.25 m +
+reacción + frenado (30 cm a 12 cm/s, 38 cm a 25 cm/s).
 
 ## Cámara
 

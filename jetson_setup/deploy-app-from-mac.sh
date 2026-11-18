@@ -61,14 +61,6 @@ ssh -t "${ssh_opts[@]}" "$host" "set -e
   sudo systemctl enable --now pap-battery-guard
   sudo systemctl enable --now pap-clock-floor.service pap-clock-floor.timer
   sudo /opt/pap-robot/pap-clock-floor.sh save
-  # Modo de energía de 7 W para que la batería dure más (nvpmodel lo recuerda al reiniciar).
-  # PAP_POWER_MODE=keep en la Mac lo deja como esté.
-  if [ \"${PAP_POWER_MODE:-7W}\" = 7W ] && command -v nvpmodel >/dev/null; then
-    mode_id=\$(sed -n 's/.*POWER_MODEL ID=\\([0-9]*\\) NAME=7W.*/\\1/p' /etc/nvpmodel.conf | head -1)
-    if [ -n \"\$mode_id\" ] && ! sudo nvpmodel -q 2>/dev/null | grep -q '^NV Power Mode: 7W'; then
-      sudo nvpmodel -m \"\$mode_id\" </dev/null && echo \"Jetson en modo 7 W\" || echo \"No se pudo cambiar a 7 W\"
-    fi
-  fi
   rm -rf $stage
   sleep 6
   curl -s -m 5 127.0.0.1:8080/config.json && echo && echo 'Listo: recarga la app en el navegador.'"

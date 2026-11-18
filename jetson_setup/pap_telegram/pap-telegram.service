@@ -1,7 +1,7 @@
 [Unit]
 Description=PAP deterministic Telegram bridge
-After=network-online.target ollama.service pap-jetauto-bridge.service pap-slam.service
-Wants=network-online.target ollama.service pap-jetauto-bridge.service pap-slam.service
+After=network-online.target pap-jetauto-bridge.service pap-slam.service
+Wants=network-online.target pap-jetauto-bridge.service pap-slam.service
 
 [Service]
 Type=simple
