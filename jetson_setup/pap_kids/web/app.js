@@ -75,7 +75,7 @@ $("stop").addEventListener("click", async () => {
 function batteryPercent(status) {
   if (status.battery_raw == null) return null;
   if (status.battery_percent != null) return status.battery_percent;
-  const empty = 11500, full = 12590;
+  const empty = 10800, full = 12590;  // sólo si el puente no manda battery_percent (curva LiPo)
   return Math.max(0, Math.min(100, Math.round((status.battery_raw - empty) * 100 / (full - empty))));
 }
 

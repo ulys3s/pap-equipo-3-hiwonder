@@ -116,7 +116,8 @@ function robotChecks() {
       : s.battery_locked ? "Está vacía: conecta el cargador. No se mueve hasta cargarla." : "Está baja: carga pronto el robot." });
   checks.push({ id: "lidar", ok: !!s.lidar_ready, label: "Sensor de distancia (LiDAR)",
     fix: "No responde: espera 1 minuto (se reinicia solo). Si sigue, apaga el robot, revisa el cable USB y préndelo." });
-  checks.push({ id: "camera", ok: demo || !!s.camera_ready, label: "Cámara",
+  checks.push({ id: "camera", ok: demo || !!s.camera_ready || !!s.camera_paused_for_mapping,
+    label: s.camera_paused_for_mapping ? "Cámara en pausa mientras mapea (ahorra batería)" : "Cámara",
     fix: "No responde: apaga el robot con el interruptor, reconecta el USB de la cámara y préndelo." });
   checks.push({ id: "adult", ok: adultTokenValid(), label: adultTokenValid() ? "Modo adulto activo" : "Modo adulto bloqueado",
     fix: "Para mover el robot, un adulto toca 🔒 Adulto arriba." });
@@ -142,8 +143,8 @@ function renderSimple() {
   const checks = robotChecks();
   const s = state.status;
   // Barra de estado: cámara.
-  const camOk = !!s && (s.demo || s.camera_ready);
-  $("camera-state").textContent = !s ? "?" : camOk ? "OK" : "Sin imagen";
+  const camOk = !!s && (s.demo || s.camera_ready || s.camera_paused_for_mapping);
+  $("camera-state").textContent = !s ? "?" : s.camera_paused_for_mapping ? "En pausa" : camOk ? "OK" : "Sin imagen";
   $("camera-pill").classList.toggle("pill-bad", !!s && !camOk);
   // Botón de adulto.
   const adult = $("adult-open");

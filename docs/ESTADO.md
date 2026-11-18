@@ -64,7 +64,7 @@ No se concedieron permisos `sudo` al bot.
 La orden `inspección` ejecuta una inspección **local** de cuatro orientaciones,
 vuelve al rumbo inicial, consulta YOLO y guarda el mapa. No equivale todavía a
 explorar autónomamente todo un cuarto. Exige armado presencial, LIDAR y
-odometría recientes, 20 cm libres alrededor y más de 11.5 V de batería.
+odometría recientes, 20 cm libres alrededor y más de 10.8 V de batería.
 `/stop`, `alto`
 o `detente` pueden cancelarla.
 
@@ -77,13 +77,21 @@ puede abrirse con MeshLab o CloudCompare.
 
 HiWonder especifica una batería de 11.1 V/6000 mAh, aproximadamente 12.3 V al
 terminar la carga y alarma debajo de 10 V. El equipo definió 12.59 V como 100 % y
-11.5 V como 0 % (`PAP_BATTERY_FULL_MV`, `PAP_BATTERY_EMPTY_MV`). El porcentaje es
-una estimación lineal con el voltaje promediado 5 s; no sustituye un medidor de
-estado de carga. Por debajo de 11.5 V se bloquea el movimiento hasta recuperar
-11.7 V. Al 10 % (11.61 V) el mapeo automático termina y guarda el mapa. Si sigue por debajo durante 2 minutos (`PAP_BATTERY_SHUTDOWN_S`, 0 lo
+10.8 V (3.6 V por celda) como 0 % (`PAP_BATTERY_FULL_MV`, `PAP_BATTERY_EMPTY_MV`). El
+porcentaje sigue una curva típica de descarga LiPo 3S con el voltaje promediado 5 s
+(11.5 V ≈ 46 %, 11.12 V ≈ 10 %); no sustituye un medidor de estado de carga. Por
+debajo de 10.8 V se bloquea el movimiento hasta recuperar 11.0 V. Al 10 % el mapeo
+automático termina y guarda el mapa. Si sigue por debajo durante 2 minutos (`PAP_BATTERY_SHUTDOWN_S`, 0 lo
 desactiva), `pap-battery-guard` apaga la Jetson de forma ordenada; hay que encenderla
 a mano. Si el voltaje sube, la cuenta vuelve a empezar. Sin lectura de batería nunca
 se apaga.
+
+## Consumo
+
+En reposo el robot gasta unos 11 W (la Jetson ~5.3 W en `VDD_IN`). Para mapear más
+tiempo: Ollama, OpenClaw y `pap-voice` están apagados; la Jetson va en el modo de
+7 W de `nvpmodel`; y mientras mapea se apagan la cámara de profundidad y YOLO
+(`PAP_MAPPING_CAMERA_OFF=0` los deja encendidos), que vuelven al terminar.
 
 ## Cámara
 

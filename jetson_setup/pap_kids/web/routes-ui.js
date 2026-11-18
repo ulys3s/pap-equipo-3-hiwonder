@@ -530,7 +530,7 @@ function routeChecks() {
     ["Marcaste dónde está el robot", !!(nav.localized && nav.map === rui.selected)],
     ["Paso 2: camino dibujado", rui.route.length > 1 && !rui.problem],
     ["El camino empieza junto al robot", nearStart],
-    ["Sensor de distancia y batería listos", !!status.lidar_ready && status.battery_raw != null && status.battery_raw >= (status.minimum_battery_mv || 11500) && !status.battery_locked],
+    ["Sensor de distancia y batería listos", !!status.lidar_ready && status.battery_raw != null && status.battery_raw >= (status.minimum_battery_mv || 10800) && !status.battery_locked],
     ["Modo adulto: toca 🔒 Adulto arriba", adultTokenValid()],
     ["Marca “Estoy junto al robot”", $("route-confirm").checked],
   ];

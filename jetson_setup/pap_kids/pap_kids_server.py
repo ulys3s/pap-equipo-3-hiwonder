@@ -152,7 +152,7 @@ class DemoRobot:
             "camera_ready": True,
             "map_ready": True,
             "battery_raw": int(11800 - (t % 600)),
-            "minimum_battery_mv": 11500,
+            "minimum_battery_mv": 10800,
             "front_clearance_m": round(0.6 + 0.5 * abs(math.sin(t / 5)), 2),
             "rear_clearance_m": round(1.2 + 0.3 * math.cos(t / 7), 2),
             "pose": {"x_m": round(x, 3), "y_m": round(y, 3), "yaw_deg": round(math.degrees(yaw) % 360, 1)},
@@ -546,7 +546,7 @@ class KidsHandler(BaseHTTPRequestHandler):
         except Exception:
             explore = {}
         battery = status.get("battery_raw")
-        minimum = status.get("minimum_battery_mv", 11500)
+        minimum = status.get("minimum_battery_mv", 10800)
         return [
             # El robot queda armado desde que enciende (PAP_AUTO_ARM_ON_BOOT=1); el puente
             # sigue rechazando movimiento si alguien lo desarma, pero la app ya no lo pregunta.

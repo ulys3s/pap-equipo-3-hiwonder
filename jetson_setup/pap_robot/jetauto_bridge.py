@@ -31,7 +31,7 @@ from rclpy.serialization import deserialize_message
 from sensor_msgs_py import point_cloud2
 from ros_robot_controller_msgs.msg import ServoPosition, ServosPosition
 from std_msgs.msg import UInt16
-from std_srvs.srv import Trigger
+from std_srvs.srv import SetBool, Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
 
 import pap_navigation as nav
@@ -52,9 +52,19 @@ SIDE_HARD_STOP_M = 0.20
 FRONT_MANEUVER_M = 0.42
 SIDE_MANEUVER_M = 0.27
 TURN_HARD_STOP_M = 0.20
-# 0 % y 100 % de la batería, definidos por el equipo. Por debajo de 0 % no hay movimiento.
-BATTERY_EMPTY_MV = int(os.environ.get("PAP_BATTERY_EMPTY_MV", "11500"))
+# 0 % y 100 % de la batería (LiPo 3S). 10.8 V son 3.6 V por celda: todavía con margen
+# sobre la alarma de HiWonder (10 V). Por debajo de 0 % no hay movimiento.
+BATTERY_EMPTY_MV = int(os.environ.get("PAP_BATTERY_EMPTY_MV", "10800"))
 BATTERY_FULL_MV = int(os.environ.get("PAP_BATTERY_FULL_MV", "12590"))
+# Curva típica de descarga de una celda LiPo en reposo (V por celda, % de carga). El
+# voltaje no baja en línea recta: cae rápido arriba, se aplana a la mitad y se
+# desploma al final. Se reescala para que BATTERY_EMPTY_MV sea 0 % y FULL 100 %.
+LIPO_CELL_CURVE = (
+    (3.27, 0), (3.61, 5), (3.69, 10), (3.71, 15), (3.73, 20), (3.75, 25), (3.77, 30),
+    (3.79, 35), (3.80, 40), (3.82, 45), (3.84, 50), (3.85, 55), (3.87, 60), (3.91, 65),
+    (3.95, 70), (3.98, 75), (4.02, 80), (4.08, 85), (4.11, 90), (4.15, 95), (4.20, 100),
+)
+BATTERY_CELLS = 3
 BATTERY_LOW_PERCENT = int(os.environ.get("PAP_BATTERY_LOW_PERCENT", "15"))
 BATTERY_MIN_PERCENT = 0
 MIN_MOTION_BATTERY_MV = BATTERY_EMPTY_MV
@@ -135,6 +145,10 @@ MAP_PREVIEW_MAX_PX = 1200
 EXPLORE_MIN_SECONDS = 60
 EXPLORE_MAX_SECONDS = 1800       # 30 min
 EXPLORE_DEFAULT_SECONDS = 900
+# Mientras mapea, el LiDAR basta: la cámara de profundidad (~2 W) y YOLO se apagan y
+# vuelven a prender al terminar. PAP_MAPPING_CAMERA_OFF=0 los deja encendidos.
+MAPPING_CAMERA_OFF = os.environ.get("PAP_MAPPING_CAMERA_OFF", "1") != "0"
+CAMERA_TOGGLE_SERVICES = ("toggle_depth", "toggle_color")
 EXPLORE_STOP_BATTERY_PERCENT = int(os.environ.get("PAP_EXPLORE_STOP_BATTERY_PERCENT", "10"))
 EXPLORE_MAX_DISTANCE_M = 150.0   # a 8 cm/s, 30 min dan ~144 m
 EXPLORE_DEFAULT_DISTANCE_M = 25.0
@@ -176,11 +190,24 @@ RESET_SLAM_ON_EXPLORE = os.environ.get(
 ).strip().lower() in ("1", "true", "yes", "on")
 
 
+def lipo_charge(millivolts):
+    """% de carga de la curva LiPo (sin reescalar) para el voltaje total del paquete."""
+    cell = millivolts / 1000.0 / BATTERY_CELLS
+    points = LIPO_CELL_CURVE
+    if cell <= points[0][0]:
+        return 0.0
+    for (v0, p0), (v1, p1) in zip(points, points[1:]):
+        if cell <= v1:
+            return p0 + (p1 - p0) * (cell - v0) / (v1 - v0)
+    return 100.0
+
+
 def battery_percent(millivolts):
-    """Estimación lineal de 0 a 100 entre los voltajes definidos, o None sin lectura."""
+    """0 a 100 con la curva LiPo entre BATTERY_EMPTY_MV y BATTERY_FULL_MV, o None sin lectura."""
     if millivolts is None:
         return None
-    span = (millivolts - BATTERY_EMPTY_MV) * 100 / (BATTERY_FULL_MV - BATTERY_EMPTY_MV)
+    low, high = lipo_charge(BATTERY_EMPTY_MV), lipo_charge(BATTERY_FULL_MV)
+    span = (lipo_charge(millivolts) - low) * 100.0 / (high - low)
     return int(round(clamp(span, 0, 100)))
 
 
@@ -320,6 +347,7 @@ class JetAutoBridge(Node):
         self.drive_active = False
         self.drive_block_reason = None
         self.drive_grid = (None, None)
+        self.camera_paused_for_mapping = False
         # Despierta al trabajador de manejo en cuanto llega una orden nueva.
         self.drive_wake = threading.Event()
         self.drive_received_at = 0.0
@@ -746,6 +774,7 @@ class JetAutoBridge(Node):
                 "lidar_ready": self._fresh(self.scan_time),
                 "lidar_age_s": self._age_s(self.scan_time),
                 "camera_ready": self._fresh(self.rgb_time),
+                "camera_paused_for_mapping": self.camera_paused_for_mapping,
                 "camera_encoding": self.rgb_encoding,
                 "camera_size": None if self.rgb is None else [int(self.rgb.shape[1]), int(self.rgb.shape[0])],
                 "depth_ready": self._fresh(self.depth_time),
@@ -1076,6 +1105,36 @@ class JetAutoBridge(Node):
             pan = self.camera_pan
         if pan is not None and abs(pan - CAMERA_PAN_CENTER) > CAMERA_PAN_CENTERED:
             raise RuntimeError("Centra la cámara antes de empezar")
+
+    def _set_depth_camera(self, enabled, timeout=3.0):
+        """Prende o apaga los flujos de la cámara Orbbec con sus servicios SetBool toggle_*.
+
+        Los nombres se buscan en el grafo (dependen del namespace del driver). Devuelve
+        los servicios cambiados; lanza RuntimeError si no hay ninguno o alguno falla.
+        """
+        names = sorted(
+            name for name, types in self.get_service_names_and_types()
+            if name.rsplit("/", 1)[-1] in CAMERA_TOGGLE_SERVICES and "std_srvs/srv/SetBool" in types
+        )
+        if not names:
+            raise RuntimeError("la cámara no ofrece servicios para apagarse")
+        if not hasattr(self, "camera_toggle_clients"):
+            self.camera_toggle_clients = {}
+        changed = []
+        for name in names:
+            client = self.camera_toggle_clients.get(name)
+            if client is None:
+                client = self.camera_toggle_clients[name] = self.create_client(SetBool, name)
+            if not client.wait_for_service(timeout_sec=timeout):
+                raise RuntimeError("%s no responde" % name)
+            future = client.call_async(SetBool.Request(data=bool(enabled)))
+            deadline = time.monotonic() + timeout
+            while not future.done() and time.monotonic() < deadline:
+                time.sleep(0.03)
+            if not future.done() or not future.result().success:
+                raise RuntimeError("%s no aceptó el cambio" % name)
+            changed.append(name)
+        return changed
 
     def _call_trigger(self, client, timeout=3.0):
         if not client.wait_for_service(timeout_sec=timeout):
@@ -1540,18 +1599,27 @@ class JetAutoBridge(Node):
         else:
             self._reset_slam_session(force=bool(fresh))
 
+        # Antes de apagar la cámara o prender YOLO: si falla, nada queda a medias.
+        self._require_camera_centered()
         vision_active = False
         vision_warning = None
+        camera_paused = False
         try:
-            self._call_trigger(self.yolo_start, 4.0)
-            vision_active = True
+            if MAPPING_CAMERA_OFF:
+                self._set_depth_camera(False)
+                camera_paused = True
+                with self.state_lock:
+                    self.camera_paused_for_mapping = True
+                self.get_logger().info("Cámara de profundidad apagada mientras se mapea")
+            else:
+                self._call_trigger(self.yolo_start, 4.0)
+                vision_active = True
         except Exception as exc:
             # LiDAR exploration remains useful if semantic perception is
             # temporarily unavailable; report it explicitly in the package.
             vision_warning = str(exc)
-            self.get_logger().warning("YOLO no disponible para SLAM 2: %s" % exc)
+            self.get_logger().warning("YOLO o cámara no disponibles para SLAM 2: %s" % exc)
 
-        self._require_camera_centered()
         self.mission_cancel.clear()
         with self.state_lock:
             self.exploration_trace = []
@@ -1584,7 +1652,7 @@ class JetAutoBridge(Node):
                     interrupted = True
                     finish_reason = "cancelado por una orden de paro"
                     break
-                # Al 10 % (voltaje promediado, escala 12.59–11.5 V) se termina el mapeo
+                # Al 10 % (voltaje promediado, curva LiPo 12.59–10.8 V) se termina el mapeo
                 # y se guarda lo escaneado, antes de que la batería bloquee el movimiento.
                 with self.state_lock:
                     current_battery = self.battery_mv
@@ -1717,6 +1785,14 @@ class JetAutoBridge(Node):
                 except Exception as exc:
                     if not vision_warning:
                         vision_warning = "No se pudo detener YOLO: %s" % exc
+            if camera_paused:
+                try:
+                    self._set_depth_camera(True)
+                except Exception as exc:
+                    vision_warning = "No se pudo volver a prender la cámara: %s" % exc
+                    self.get_logger().warning(vision_warning)
+                with self.state_lock:
+                    self.camera_paused_for_mapping = False
             self.get_logger().info(
                 "Exploración finalizada: %s; %.2f m; %d segmentos; %d giros"
                 % (finish_reason, travelled, segments, turns)
