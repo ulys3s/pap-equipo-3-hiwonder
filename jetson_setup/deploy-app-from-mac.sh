@@ -56,7 +56,8 @@ ssh -t "${ssh_opts[@]}" "$host" "set -e
   sudo systemctl enable pap-eth-static
   sudo cp $stage/pap_telegram.py /opt/pap-telegram/pap_telegram.py
   sudo cp $stage/pap_voice.py /opt/pap-voice/pap_voice.py
-  sudo systemctl restart pap-telegram pap-voice
+  sudo systemctl restart pap-telegram
+  sudo systemctl try-restart pap-voice  # sólo si está encendido: se apaga para ahorrar batería
   sudo systemctl enable --now pap-battery-guard
   sudo systemctl enable --now pap-clock-floor.service pap-clock-floor.timer
   sudo /opt/pap-robot/pap-clock-floor.sh save

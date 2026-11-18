@@ -75,7 +75,7 @@ $("stop").addEventListener("click", async () => {
 function batteryPercent(status) {
   if (status.battery_raw == null) return null;
   if (status.battery_percent != null) return status.battery_percent;
-  const empty = 10900, full = 12500;
+  const empty = 11500, full = 12590;
   return Math.max(0, Math.min(100, Math.round((status.battery_raw - empty) * 100 / (full - empty))));
 }
 

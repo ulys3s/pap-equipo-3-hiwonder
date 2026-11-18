@@ -53,8 +53,8 @@ FRONT_MANEUVER_M = 0.42
 SIDE_MANEUVER_M = 0.27
 TURN_HARD_STOP_M = 0.20
 # 0 % y 100 % de la batería, definidos por el equipo. Por debajo de 0 % no hay movimiento.
-BATTERY_EMPTY_MV = int(os.environ.get("PAP_BATTERY_EMPTY_MV", "10900"))
-BATTERY_FULL_MV = int(os.environ.get("PAP_BATTERY_FULL_MV", "12500"))
+BATTERY_EMPTY_MV = int(os.environ.get("PAP_BATTERY_EMPTY_MV", "11500"))
+BATTERY_FULL_MV = int(os.environ.get("PAP_BATTERY_FULL_MV", "12590"))
 BATTERY_LOW_PERCENT = int(os.environ.get("PAP_BATTERY_LOW_PERCENT", "15"))
 BATTERY_MIN_PERCENT = 0
 MIN_MOTION_BATTERY_MV = BATTERY_EMPTY_MV
@@ -1584,7 +1584,7 @@ class JetAutoBridge(Node):
                     interrupted = True
                     finish_reason = "cancelado por una orden de paro"
                     break
-                # Al 10 % (voltaje promediado, escala 12.5–10.9 V) se termina el mapeo
+                # Al 10 % (voltaje promediado, escala 12.59–11.5 V) se termina el mapeo
                 # y se guarda lo escaneado, antes de que la batería bloquee el movimiento.
                 with self.state_lock:
                     current_battery = self.battery_mv

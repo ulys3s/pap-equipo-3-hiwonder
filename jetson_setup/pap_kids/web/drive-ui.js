@@ -235,7 +235,7 @@ function driveFeedback(text, kind) {
 
 function driveSensorsReady() {
   const s = state.status || {};
-  return !!s.demo || (!!s.lidar_ready && s.battery_raw != null && s.battery_raw >= (s.minimum_battery_mv || 10900) && !s.battery_locked);
+  return !!s.demo || (!!s.lidar_ready && s.battery_raw != null && s.battery_raw >= (s.minimum_battery_mv || 11500) && !s.battery_locked);
 }
 
 function driveChecks() {

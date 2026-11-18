@@ -285,18 +285,18 @@ class BatteryFreshnessTest(unittest.TestCase):
         self.assertIsNone(robot.battery_mv)
 
     def test_escala_de_porcentaje(self):
-        self.assertEqual(jb.battery_percent(12500), 100)
+        self.assertEqual(jb.battery_percent(12590), 100)
         self.assertEqual(jb.battery_percent(13000), 100)
-        self.assertEqual(jb.battery_percent(11700), 50)
+        self.assertEqual(jb.battery_percent(12045), 50)
+        self.assertEqual(jb.battery_percent(11500), 0)
         self.assertEqual(jb.battery_percent(10900), 0)
-        self.assertEqual(jb.battery_percent(10000), 0)
 
     def test_bloqueada_impide_moverse(self):
         robot = self.robot()
         now = time.monotonic()
         robot.odom_time = robot.motion_odom_time = robot.scan_time = now
         robot._is_armed = lambda: True
-        self.read(robot, 11200)
+        self.read(robot, 11800)
         jb.JetAutoBridge._motion_precheck(robot)
         robot.battery_locked = True
         with self.assertRaisesRegex(RuntimeError, "recárgala"):
@@ -304,32 +304,32 @@ class BatteryFreshnessTest(unittest.TestCase):
 
     def test_apagado_cuenta_solo_bajo_el_limite(self):
         robot = self.robot()
-        self.read(robot, 11200)
+        self.read(robot, 11800)
         self.assertIsNone(robot._battery_shutdown_in())
         robot.battery_samples.clear()
-        self.read(robot, 10800)
+        self.read(robot, 11400)
         self.assertEqual(robot._battery_shutdown_in(), int(jb.BATTERY_SHUTDOWN_S))
         robot.battery_below_since -= jb.BATTERY_SHUTDOWN_S + 1
         self.assertEqual(robot._battery_shutdown_in(), 0)
 
     def test_sin_lectura_nunca_apaga(self):
         robot = self.robot()
-        self.read(robot, 10800)
+        self.read(robot, 11400)
         robot.battery_below_since -= jb.BATTERY_SHUTDOWN_S + 1
         robot.battery_time -= jb.BATTERY_MAX_AGE_S + 1
         self.assertIsNone(robot._battery_shutdown_in())
 
     def test_si_el_voltaje_sube_no_apaga(self):
         robot = self.robot()
-        self.read(robot, 10700)
+        self.read(robot, 11300)
         robot.battery_below_since -= jb.BATTERY_SHUTDOWN_S - 5
         robot.battery_samples.clear()
-        self.read(robot, 10700 + jb.BATTERY_RISING_MV + 20)
+        self.read(robot, 11300 + jb.BATTERY_RISING_MV + 20)
         self.assertEqual(robot._battery_shutdown_in(), int(jb.BATTERY_SHUTDOWN_S))
 
     def test_ruido_pequeno_no_reinicia_la_cuenta(self):
         robot = self.robot()
-        self.read(robot, 10700)
+        self.read(robot, 11300)
         robot.battery_below_since -= 60
         robot.battery_samples.clear()
         self.read(robot, 10720)
@@ -337,15 +337,15 @@ class BatteryFreshnessTest(unittest.TestCase):
 
     def test_una_caida_breve_no_bloquea(self):
         robot = self.robot()
-        self.read(robot, 11200, 11200, 11200, 10500)
+        self.read(robot, 11800, 11800, 11800, 11100)
         self.assertFalse(robot.battery_locked)
 
     def test_bajo_el_limite_bloquea_y_el_rebote_no_desbloquea(self):
         robot = self.robot()
-        self.read(robot, 10800, 10800)
+        self.read(robot, 11400, 11400)
         self.assertTrue(robot.battery_locked)
         robot.battery_samples.clear()
-        self.read(robot, 11000)
+        self.read(robot, 11600)
         self.assertTrue(robot.battery_locked)
         robot.battery_samples.clear()
         self.read(robot, 12400)
