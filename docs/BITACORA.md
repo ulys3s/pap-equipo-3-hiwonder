@@ -52,6 +52,12 @@ Una entrada por cada sesión de laboratorio (martes y jueves, 18:00 a 21:00) y u
 | 14 | 24/11 – 26/11 | Cierre y demostración | 24/11, 26/11 |
 | 15 | 30/11 – 01/12 | Correcciones finales del cartel y cierre de la bitácora (fuera del cronograma de 14 semanas) | 30/11, 01/12 |
 
+## Diagrama de Gantt
+
+El diagrama compara el plan del cronograma de 14 semanas con las semanas en las que hay sesiones documentadas en esta bitácora para cada línea de trabajo. Una línea sin barra de "realizado" no significa que no se trabajó: significa que no hay evidencia registrada y que la sesión está marcada como [POR LLENAR].
+
+![Diagrama de Gantt del Equipo 3: plan del cronograma contra semanas con sesiones documentadas.](figuras/gantt_equipo3.png)
+
 ## Semana 1 · 25/08 – 27/08 · Arranque y alcance
 
 #### Martes 25 de agosto de 2026 · Laboratorio
