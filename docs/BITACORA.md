@@ -1,135 +1,85 @@
-# Bitácora — Equipo 3, Navegación y Percepción (HiWonder JetAuto)
+# Bitácora — Equipo 3, Navegación y Percepción Avanzada (HiWonder JetAuto)
 
 PAP 4D08 · Programa de Desarrollo Tecnológico para la Sustentabilidad Ambiental, Energética y Alimentaria III · ITESO · Otoño 2026
 
-Asesor: Guillermo Luis Osuna González · Coordinadora: Jaqueline Bernal
+Docente responsable: Guillermo Luis Osuna González · Coordinadora: Jaqueline Bernal
 
-Integrantes: Ulises Jesús Pérez González, Diego Hernández Mora, Ricardo Becerra Hernández, Adán Tadeo Chávez Cabrales y Juan Carlos Vázquez Téllez (Ingeniería en Mecatrónica e Ingeniería Mecánica)
+Repositorio de código: [ulys3s/pap-equipo-3-hiwonder](https://github.com/ulys3s/pap-equipo-3-hiwonder) · Repositorio General (SharePoint): carpeta "Equipo Navegación y Percepción en HiWonder"
 
-Repositorio: [ulys3s/pap-equipo-3-hiwonder](https://github.com/ulys3s/pap-equipo-3-hiwonder)
+**Deseable oficial.** Inicializar y configurar el sistema embebido Jetson en HiWonder; implementar cinemática, navegación autónoma y SLAM fusionando LiDAR y cámara de profundidad.
 
-Una entrada por sesión de laboratorio (dos por semana) y una por cada sesión de trabajo autónomo. Cada entrada sigue los lineamientos: encabezado, objetivo, desarrollo con evidencia, problemas y troubleshooting, y próximos pasos; las secciones opcionales (decisiones de diseño, referencias, materiales) aparecen sólo donde aplican.
+## Equipo y roles
+
+| Rol | Responsabilidad principal | Integrante |
+| --- | --- | --- |
+| Coordinación técnica | Priorizar tareas, revisar la integración y actualizar avances | Adán Tadeo Chávez Cabrales |
+| SLAM y navegación | Configurar mapeo, localización y navegación | Ulises Jesús Pérez González |
+| Percepción y fusión | Integrar LiDAR, cámara de profundidad y filtros | Diego Hernández Mora |
+| Cinemática y movilidad | Validar odometría, control y comportamiento mecanum | Juan Carlos Vázquez Téllez |
+| Documentación y validación | Consolidar bitácora, evidencia, RPAP y cartel | Ricardo Becerra Hernández |
+
+Roles tomados de la bitácora inicial del equipo (`PAP HiWonder Team 3.docx`, Repositorio General).
+
+## Lineamientos de registro
+
+Una entrada por cada sesión de laboratorio (martes y jueves, 18:00 a 21:00) y una adicional por cada sesión de trabajo autónomo. Cada entrada lleva encabezado, objetivo, desarrollo con evidencia técnica, problemas y troubleshooting, y próximos pasos. Las secciones opcionales (decisiones de diseño, referencias, lista de materiales) aparecen sólo donde aplican. No se borran entradas: las correcciones se registran como una sesión nueva.
 
 ## Cómo se armó y qué falta
 
-- **Con evidencia (18 sesiones con commits o archivos fechados):** el contenido viene del historial de git (73 commits, enlazados), de `docs/` y de las mediciones hechas en el robot. Los commits caen casi todos en martes y jueves entre 18:00 y 21:00 (65 de 73), por eso esas sesiones se marcan como laboratorio **por confirmar**; los de viernes, sábado y lunes, como trabajo autónomo.
-- **Sin evidencia en el repositorio:** las semanas 1, 2, 4, 9 y 12 completas y las demás sesiones de laboratorio sin commits. Llevan el objetivo **planeado en el cronograma** (`output/docx/Cronograma_PAP_Equipo_3_HiWonder.docx`) y campos [POR LLENAR por el equipo].
-- **Calendario supuesto:** sesiones martes y jueves; semana 1 = 11 de agosto de 2026, de modo que la semana 16 es la del 24 de noviembre. El cronograma original era de 14 semanas: las semanas 15 y 16 no tienen plan en él.
-- **Por llenar en todas las entradas:** asistentes reales y duración de cada sesión. En las sesiones con commits sólo consta Ulises como autor.
+- **Total:** 37 entradas, 26 de ellas con evidencia fechada.
+- **Fuentes de la evidencia:** el historial de git (commits enlazados), los documentos de `docs/`, las mediciones hechas en el robot y los archivos que el equipo subió al Repositorio General (con su fecha y hora de carga).
+- **Calendario:** la semana 1 es la del 25 de agosto de 2026, primera semana con sesiones de laboratorio registradas por los equipos del PAP. El cronograma del equipo es de 14 semanas (25 de agosto a 26 de noviembre); la semana 15 queda fuera de él.
+- **Sesiones sin evidencia:** llevan el objetivo planeado en el cronograma (`output/docx/Cronograma_PAP_Equipo_3_HiWonder.docx`) y campos [POR LLENAR por el equipo]. No se inventaron actividades ni resultados.
+- **Por llenar en casi todas las entradas:** asistentes y duración real. En las sesiones con evidencia sólo consta quién hizo el commit o subió el archivo.
 
 ## Resumen por semana
 
-| Sem. | Fechas | Hito del cronograma | Evidencia en el repositorio |
+| Sem. | Fechas | Hito del cronograma | Sesiones con evidencia |
 | --- | --- | --- | --- |
-| 1 | 11/08 – 13/08 | Arranque y alcance | Ninguna |
-| 2 | 18/08 – 20/08 | Plataforma ROS | Ninguna |
-| 3 | 25/08 – 27/08 | Caracterización de sensores | Cronograma (archivo del 25/08) |
-| 4 | 01/09 – 03/09 | Cinemática y seguridad | Ninguna |
-| 5 | 08/09 – 10/09 | Preparación de SLAM | 10/09, 11/09 |
-| 6 | 15/09 – 17/09 | Mapa validado | 17/09 |
-| 7 | 22/09 – 24/09 | Localización | 22/09, 24/09 |
-| 8 | 29/09 – 01/10 | Navegación inicial | 28/09 |
-| 9 | 06/10 – 08/10 | Rutas y metas | Ninguna |
-| 10 | 13/10 – 15/10 | Fusión para obstáculos | 13/10, 15/10, 17/10 |
-| 11 | 20/10 – 22/10 | Robustez e integración | 20/10, 22/10, 23/10 |
-| 12 | 27/10 – 29/10 | Validación formal | Ninguna |
-| 13 | 03/11 – 05/11 | Comunicación PAP | 05/11 |
-| 14 | 10/11 – 12/11 | Cierre y demostración | 10/11 |
-| 15 | 17/11 – 19/11 | Reporte técnico y ajustes finales (fuera del cronograma de 14 semanas) | 17/11 |
-| 16 | 24/11 – 26/11 | Entregables finales (fuera del cronograma de 14 semanas) | 24/11, 26/11 |
-| 17 | 30/11 – 01/12 | Correcciones del cartel y cierre de la bitácora (fuera del cronograma) | 30/11, 01/12 |
+| 1 | 25/08 – 27/08 | Arranque y alcance | 25/08, 28/08 |
+| 2 | 01/09 – 03/09 | Plataforma ROS | 01/09, 03/09 |
+| 3 | 08/09 – 10/09 | Caracterización de sensores | 08/09, 10/09, 11/09 |
+| 4 | 15/09 – 17/09 | Cinemática y seguridad | 17/09 |
+| 5 | 22/09 – 24/09 | Preparación de SLAM | 22/09, 24/09 |
+| 6 | 29/09 – 01/10 | Mapa validado | 28/09 |
+| 7 | 06/10 – 08/10 | Localización | Ninguna |
+| 8 | 13/10 – 15/10 | Navegación inicial | 13/10, 15/10, 17/10 |
+| 9 | 20/10 – 22/10 | Rutas y metas | 20/10, 22/10, 23/10 |
+| 10 | 27/10 – 29/10 | Fusión para obstáculos | Ninguna |
+| 11 | 03/11 – 05/11 | Robustez e integración | 05/11 |
+| 12 | 10/11 – 12/11 | Validación formal | 10/11 |
+| 13 | 17/11 – 19/11 | Comunicación PAP | 17/11 |
+| 14 | 24/11 – 26/11 | Cierre y demostración | 24/11, 26/11 |
+| 15 | 30/11 – 01/12 | Correcciones finales del cartel y cierre de la bitácora (fuera del cronograma de 14 semanas) | 30/11, 01/12 |
 
-## Semana 1 · 11/08 – 13/08 · Arranque y alcance
-
-Sin commits ni archivos fechados esta semana en el repositorio.
-
-#### Martes 11 de agosto de 2026 · Laboratorio
-
-| Campo | Dato |
-| --- | --- |
-| Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión A) |
-| Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
-
-**Objetivo (planeado en cronograma).** Inventario, reglas de seguridad, asignación de roles, crear repositorio y bitácora.
-
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
-
-**Problemas y troubleshooting.** [POR LLENAR por el equipo]
-
-**Próximos pasos.** [POR LLENAR por el equipo]
-
-#### Jueves 13 de agosto de 2026 · Laboratorio
-
-| Campo | Dato |
-| --- | --- |
-| Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión B) |
-| Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
-
-**Objetivo (planeado en cronograma).** Encendido controlado, diagnóstico básico, conexión remota y evidencia inicial.
-
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
-
-**Problemas y troubleshooting.** [POR LLENAR por el equipo]
-
-**Próximos pasos.** [POR LLENAR por el equipo]
-
-## Semana 2 · 18/08 – 20/08 · Plataforma ROS
-
-Sin commits ni archivos fechados esta semana en el repositorio.
-
-#### Martes 18 de agosto de 2026 · Laboratorio
-
-| Campo | Dato |
-| --- | --- |
-| Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión A) |
-| Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
-
-**Objetivo (planeado en cronograma).** Instalar/configurar ROS 2, dependencias y acceso al cómputo a bordo.
-
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
-
-**Problemas y troubleshooting.** [POR LLENAR por el equipo]
-
-**Próximos pasos.** [POR LLENAR por el equipo]
-
-#### Jueves 20 de agosto de 2026 · Laboratorio
-
-| Campo | Dato |
-| --- | --- |
-| Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión B) |
-| Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
-
-**Objetivo (planeado en cronograma).** Verificar teleoperación, tópicos base, TF y guardado de configuración.
-
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
-
-**Problemas y troubleshooting.** [POR LLENAR por el equipo]
-
-**Próximos pasos.** [POR LLENAR por el equipo]
-
-## Semana 3 · 25/08 – 27/08 · Caracterización de sensores
-
-Única evidencia: el cronograma del equipo (`output/docx/Cronograma_PAP_Equipo_3_HiWonder.docx`, archivo del 25 de agosto).
+## Semana 1 · 25/08 – 27/08 · Arranque y alcance
 
 #### Martes 25 de agosto de 2026 · Laboratorio
 
 | Campo | Dato |
 | --- | --- |
-| Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión A) |
+| Tipo de sesión | Laboratorio PAP (por confirmar) |
 | Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
+| Duración | 3 h planeadas (18:00 a 21:00); real [POR LLENAR] |
 
-**Objetivo (planeado en cronograma).** Probar LIDAR, cámara, IMU y odometría; identificar tasas y marcos.
+**Objetivo.** Definir el cronograma, la organización del equipo y los criterios de aceptación del prototipo.
 
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
+**Desarrollo y resultados.**
+
+Se elaboró el documento "Cronograma y Organización del Equipo" (`output/docx/Cronograma_PAP_Equipo_3_HiWonder.docx`, archivo del 25 de agosto): 14 semanas, dos clases de 3 h por semana, 84 h de sesión por integrante y 420 horas-persona en clase. Define el objetivo general, siete objetivos técnicos y los criterios de aceptación:
+
+| Resultado | Evidencia | Meta inicial |
+| --- | --- | --- |
+| Mapa del entorno | Archivo de mapa y video del recorrido de mapeo | Mapa legible de un área definida |
+| Navegación | Registro de tres rutas y metas configuradas | 80 % o más de metas alcanzadas |
+| Seguridad | Video y bitácora de obstáculos estáticos y dinámicos | Sin colisiones en la prueba controlada |
+| Reproducibilidad | Repositorio con instrucciones y configuraciones | Un integrante ajeno puede repetir la prueba |
+
+El cronograma reparte el trabajo en 14 hitos semanales (arranque, plataforma ROS, caracterización de sensores, cinemática y seguridad, SLAM, mapa validado, localización, navegación, rutas, fusión para obstáculos, robustez, validación formal, comunicación PAP y cierre).
 
 **Problemas y troubleshooting.** [POR LLENAR por el equipo]
 
-**Próximos pasos.** [POR LLENAR por el equipo]
+**Próximos pasos.** Asignar nombres a los cinco roles, inventariar el hardware y crear la bitácora.
 
 #### Jueves 27 de agosto de 2026 · Laboratorio
 
@@ -137,76 +87,149 @@ Sin commits ni archivos fechados esta semana en el repositorio.
 | --- | --- |
 | Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión B) |
 | Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
+| Duración | 3 h planeadas (18:00 a 21:00); real [POR LLENAR] |
 
-**Objetivo (planeado en cronograma).** Registrar rosbag y documentar calidad de datos y problemas observados.
+**Objetivo (planeado en cronograma).** Encendido controlado, diagnóstico básico, conexión remota y evidencia inicial.
 
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
+**Desarrollo y resultados.** [POR LLENAR por el equipo]. No hay commits ni archivos con esta fecha en el repositorio de código ni en el Repositorio General.
 
 **Problemas y troubleshooting.** [POR LLENAR por el equipo]
 
 **Próximos pasos.** [POR LLENAR por el equipo]
 
-## Semana 4 · 01/09 – 03/09 · Cinemática y seguridad
+#### Viernes 28 de agosto de 2026 · Trabajo autónomo
 
-Sin commits ni archivos fechados esta semana en el repositorio.
+| Campo | Dato |
+| --- | --- |
+| Tipo de sesión | Planeación / Trabajo autónomo (Sesión 00 de la bitácora inicial) |
+| Asistentes | [POR LLENAR por el equipo] |
+| Duración | [POR LLENAR] |
+
+**Objetivo.** Delimitar el alcance técnico del Equipo 3 y establecer la estructura de documentación del proyecto.
+
+**Desarrollo y resultados.**
+
+- Se revisó el deseable oficial: navegación y percepción avanzada en HiWonder con Jetson, LiDAR y cámara de profundidad.
+- Se definió la ruta mínima: inicialización, cinemática, SLAM, navegación, fusión sensorial y evasión de obstáculos.
+- Se acordó documentar los desarrollos extra (voz, OpenClaw, reportes remotos, experiencias STEAM) como mejoras opcionales, sin comprometer los entregables oficiales.
+- Se creó la estructura de la bitácora con evidencia, troubleshooting y métricas, y se asignaron los roles de la tabla "Equipo y roles".
+
+Métricas de validación definidas ese día (todas con meta "Sí"): LiDAR publicando `/scan`, cámara de profundidad publicando datos, mapa SLAM generado, navegación a una meta y evasión de obstáculo; el error de localización quedó por definir.
+
+Evidencia: `PAP HiWonder Team 3.docx` (Repositorio General, carpeta Bitacora).
+
+**Problemas y troubleshooting.**
+
+| Problema | Acción aplicada | Estado |
+| --- | --- | --- |
+| Riesgo de ampliar el alcance antes de validar SLAM | Separar las mejoras opcionales del plan mínimo verificable | Mitigado |
+
+**Próximos pasos.** Definir integrantes, roles y repositorio; inventariar hardware y confirmar versiones de JetPack, Ubuntu y ROS 2; probar movilidad manual, LiDAR y cámara de profundidad.
+
+**Referencias.** PAP Otoño 2026, Deseables, sección 2.3; Guía de Aprendizaje PAP 4D08.
+
+## Semana 2 · 01/09 – 03/09 · Plataforma ROS
 
 #### Martes 1 de septiembre de 2026 · Laboratorio
 
 | Campo | Dato |
 | --- | --- |
-| Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión A) |
-| Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
+| Tipo de sesión | Laboratorio PAP |
+| Asistentes | Ricardo Becerra (subió los archivos); resto [POR LLENAR] |
+| Duración | [POR LLENAR] (evidencia: archivos subidos entre 18:39 y 18:50) |
 
-**Objetivo (planeado en cronograma).** Validar dirección, velocidad, radio de giro y paro seguro.
+**Objetivo.** Inventariar el hardware del equipo y dejar en el Repositorio General la bitácora inicial y el cronograma.
 
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
+**Desarrollo y resultados.**
+
+Se subieron al Repositorio General la bitácora inicial (`PAP HiWonder Team 3.docx`), el cronograma (`Cronograma_PAP_Equipo_3_HiWonder.docx`) y la lista de inventario (`Lista de inventario.xlsx`).
+
+**Lista de materiales (inventario del equipo).**
+
+| Grupo | Componentes registrados |
+| --- | --- |
+| Cómputo | NVIDIA Jetson Nano con tarjeta de expansión, Raspberry Pi 5, memoria de 64 GB, mini controlador STM32 |
+| Sensores | LiDAR Slamtec, cámara de profundidad 3D, IMU de 6 ejes |
+| Movilidad | Chasis metálico, 4 motores DC con reductora y encoder, 4 ruedas mecanum, servo HTS-20H, soporte pan-tilt |
+| Energía | Batería de litio, módulo de alimentación, convertidor DC-DC buck de 300 W a 20 A, cargador HiWonder de 12.6 V y 2000 mA, cargador de 19 V y 2370 mA, cargador de 27 W para Raspberry Pi |
+| Interfaz y conexión | Pantalla HDMI de 7 pulgadas, adaptador HDMI, hub USB interno, cable Ethernet de 90 cm, control HiWonder tipo PS3 con soporte para celular, receptor inalámbrico |
+| Otros | Módulo HX711 para celda de carga, ADC+PGA I2C, cubo de colores HiWonder, destornillador de cruz, carcasa y soportes |
 
 **Problemas y troubleshooting.** [POR LLENAR por el equipo]
 
-**Próximos pasos.** [POR LLENAR por el equipo]
+**Próximos pasos.** Estudiar ROS 2 y confirmar las versiones de JetPack, Ubuntu y ROS 2 instaladas en el robot.
 
 #### Jueves 3 de septiembre de 2026 · Laboratorio
 
 | Campo | Dato |
 | --- | --- |
-| Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión B) |
-| Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
+| Tipo de sesión | Laboratorio PAP |
+| Asistentes | Ricardo Becerra (subió el archivo); resto [POR LLENAR] |
+| Duración | [POR LLENAR] (evidencia: archivo subido a las 19:56) |
 
-**Objetivo (planeado en cronograma).** Ejecutar trayectorias simples y revisar montaje, fijaciones y estabilidad.
+**Objetivo.** Entender cómo ROS 2 conecta los programas del robot antes de programar sobre la Jetson.
 
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
+**Desarrollo y resultados.**
+
+Se redactó la "Guía básica de ROS 2 aplicada a una Jetson Nano y un robot móvil" (`Guia_basica_ROS2_Jetson_Nano.docx`, Repositorio General). Puntos que cubre:
+
+- Qué es ROS 2 y qué no es: no reemplaza a Ubuntu ni al editor de código; organiza y conecta los programas del robot.
+- Nodos: cada programa (LiDAR, cámara, IMU, navegación, control de movimiento) corre como un nodo y se puede cambiar sin rehacer el resto.
+- Flujo de ejemplo: el nodo del LiDAR publica distancias, el de navegación decide si puede avanzar y publica una orden de velocidad en `/cmd_vel`, que recibe el controlador del robot.
+
+```
+codigo_lidar.py   -- publica distancias --+
+                                           v
+codigo_camara.py  -- publica detecciones -> codigo_navegacion.py -> /cmd_vel -> controlador del robot
+```
 
 **Problemas y troubleshooting.** [POR LLENAR por el equipo]
 
-**Próximos pasos.** [POR LLENAR por el equipo]
+**Próximos pasos.** Reunir los parámetros físicos del JetAuto para el modelo cinemático.
 
-## Semana 5 · 08/09 – 10/09 · Preparación de SLAM
+## Semana 3 · 08/09 – 10/09 · Caracterización de sensores
 
 #### Martes 8 de septiembre de 2026 · Laboratorio
 
 | Campo | Dato |
 | --- | --- |
-| Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión A) |
-| Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
+| Tipo de sesión | Laboratorio PAP |
+| Asistentes | Ricardo Becerra (subió el archivo); resto [POR LLENAR] |
+| Duración | [POR LLENAR] (evidencia: archivo subido a las 20:17) |
 
-**Objetivo (planeado en cronograma).** Seleccionar/configurar paquete SLAM y definir el área de mapeo.
+**Objetivo.** Reunir los parámetros del JetAuto necesarios para el modelo de movimiento.
 
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
+**Desarrollo y resultados.**
 
-**Problemas y troubleshooting.** [POR LLENAR por el equipo]
+Investigación de parámetros (`Investigacion__ParametrosPAP.docx`, Repositorio General), con las fuentes de HiWonder consultadas el 8 de septiembre:
 
-**Próximos pasos.** [POR LLENAR por el equipo]
+| Parámetro | Valor | Tipo | Observación |
+| --- | --- | --- | --- |
+| Diámetro de rueda | 0.097 m | Oficial | Usado en la cinemática mecanum |
+| Radio de rueda | 0.0485 m | Calculado | r = 0.097 / 2 |
+| Distancia lateral entre ruedas | 0.195 m | Oficial | Centro a centro, izquierda-derecha |
+| Distancia entre ejes | 0.216 m | Oficial | Centro a centro, delantero-trasero |
+| Velocidad máxima | 0.7 m/s aprox. | Fabricante | Página del producto |
+| Velocidad operativa recomendada | 0.6 m/s | Oficial | Límite del tutorial de control en ROS |
+| Tracción | 4WD mecanum | Oficial | Movimiento omnidireccional |
+
+**Problemas y troubleshooting.**
+
+- **"Distancia entre ruedas" es ambigua** (lateral o entre ejes): se registraron las dos, 0.195 m lateral y 0.216 m entre ejes.
+- **El fabricante publica el diámetro, no el radio**: el radio se calculó y se marcó como dato calculado.
+
+**Decisiones de diseño (trade-offs).** Para pruebas y simulaciones se usa 0.6 m/s como límite operativo en lugar del máximo de 0.7 m/s: se pierde velocidad, pero se queda dentro del rango que HiWonder recomienda para el control en ROS. El JetAuto no se modela como robot diferencial, porque ese modelo ignora el desplazamiento lateral.
+
+**Referencias.** HiWonder, *ROS2 Motion Control Courses, JetAutoPi documentation* (https://docs.hiwonder.com/projects/JetAutoPi/en/latest/docs/2.motion_control.html); HiWonder, *JetAuto AI Robot Kit* (https://www.hiwonder.com/products/jetauto); HiWonder, *Quick Start Guide, JetAuto User Manual* (https://docs.hiwonder.com/projects/JetAutoPi/en/latest/docs/1.quick_start_guide.html).
+
+**Próximos pasos.** Confirmar las medidas en el robot del laboratorio y escribir el modelo cinemático omnidireccional.
 
 #### Jueves 10 de septiembre de 2026 · Laboratorio
 
 | Campo | Dato |
 | --- | --- |
 | Tipo de sesión | Laboratorio PAP (por confirmar: los commits caen en martes/jueves entre 18:00 y 21:00, el horario de clase) |
-| Asistentes | Ulises (autor de los commits); resto [POR LLENAR] |
+| Asistentes | Ulises (autor de los commits) y Ricardo Becerra (subió los documentos al Repositorio General); resto [POR LLENAR] |
 | Duración | [POR LLENAR] (evidencia: commits entre 18:31 y 20:43) |
 
 **Objetivo.** Dejar el JetAuto accesible y reproducible desde el repositorio: red, voz, Telegram y primeros mapas SLAM.
@@ -223,6 +246,23 @@ Evidencia (commits):
 - [`aeac48a`](https://github.com/ulys3s/pap-equipo-3-hiwonder/commit/aeac48a) feat: add safe local inspection and complete SLAM exports
 
 Según `docs/ESTADO.md`, este día se corrigió una deriva estática de la odometría causada por la orientación de la IMU.
+
+Ese mismo día se subieron al Repositorio General (19:26) tres documentos de la parte de cinemática y percepción:
+
+- `Investigacion_modelo_omnidireccional_JetAuto_CORREGIDO.docx`: modelo cinemático mecanum validado contra el archivo original `mecanum.py` del robot (`mecanum_original_jetauto.py`).
+- `Marco_Teorico_LIDAR.docx`: principios de medición del LiDAR, su papel en la navegación y la justificación de seguridad.
+
+Cinemática inversa, con H = 0.216 m, L = 0.195 m y k = (H + L) / 2 = 0.2055 m:
+
+```
+v1 = Vx - Vy - k·w      (delantera izquierda)
+v2 = Vx + Vy - k·w      (trasera izquierda)
+v3 = Vx + Vy + k·w      (delantera derecha)
+v4 = Vx - Vy + k·w      (trasera derecha)
+rps_i = v_i / (pi · d),  d = 0.097 m
+```
+
+Cinemática directa: `Vx = (v1+v2+v3+v4)/4`, `Vy = (-v1+v2+v3-v4)/4`, `w = (-v1-v2+v3+v4) / (2(H+L))`. El controlador envía `[motor1, motor2, -motor3, -motor4]`: los motores 3 y 4 llevan el signo invertido por convención.
 
 **Problemas y troubleshooting.**
 
@@ -256,7 +296,7 @@ Se agregó el envío de la cámara y de la voz por Telegram, se corrigió el aud
 
 **Próximos pasos.** Mapeo autónomo acotado con SLAM.
 
-## Semana 6 · 15/09 – 17/09 · Mapa validado
+## Semana 4 · 15/09 – 17/09 · Cinemática y seguridad
 
 #### Martes 15 de septiembre de 2026 · Laboratorio
 
@@ -264,11 +304,11 @@ Se agregó el envío de la cámara y de la voz por Telegram, se corrigió el aud
 | --- | --- |
 | Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión A) |
 | Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
+| Duración | 3 h planeadas (18:00 a 21:00); real [POR LLENAR] |
 
-**Objetivo (planeado en cronograma).** Repetir mapeo, depurar ruido y guardar versión candidata del mapa.
+**Objetivo (planeado en cronograma).** Validar dirección, velocidad, radio de giro y paro seguro.
 
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
+**Desarrollo y resultados.** [POR LLENAR por el equipo]. No hay commits ni archivos con esta fecha en el repositorio de código ni en el Repositorio General.
 
 **Problemas y troubleshooting.** [POR LLENAR por el equipo]
 
@@ -296,7 +336,7 @@ Primer mapeo SLAM autónomo acotado (límite de tiempo y distancia).
 
 **Próximos pasos.** Exploración por fronteras y corrección de la orientación del LiDAR.
 
-## Semana 7 · 22/09 – 24/09 · Localización
+## Semana 5 · 22/09 – 24/09 · Preparación de SLAM
 
 #### Martes 22 de septiembre de 2026 · Laboratorio
 
@@ -405,7 +445,7 @@ Recorrido autónomo del laboratorio, mapa `mapa_20260925T005837Z` (guardado a la
 
 **Próximos pasos.** Presentación de medio término.
 
-## Semana 8 · 29/09 – 01/10 · Navegación inicial
+## Semana 6 · 29/09 – 01/10 · Mapa validado
 
 #### Lunes 28 de septiembre de 2026 · Trabajo autónomo
 
@@ -433,11 +473,11 @@ Se preparó `output/presentation/PAP_Equipo3_Avance_Medio_Termino_2026-09-28_v2.
 | --- | --- |
 | Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión A) |
 | Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
+| Duración | 3 h planeadas (18:00 a 21:00); real [POR LLENAR] |
 
-**Objetivo (planeado en cronograma).** Configurar planificador, controlador y costos de navegación.
+**Objetivo (planeado en cronograma).** Repetir mapeo, depurar ruido y guardar versión candidata del mapa.
 
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
+**Desarrollo y resultados.** [POR LLENAR por el equipo]. No hay commits ni archivos con esta fecha en el repositorio de código ni en el Repositorio General.
 
 **Problemas y troubleshooting.** [POR LLENAR por el equipo]
 
@@ -449,19 +489,17 @@ Se preparó `output/presentation/PAP_Equipo3_Avance_Medio_Termino_2026-09-28_v2.
 | --- | --- |
 | Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión B) |
 | Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
+| Duración | 3 h planeadas (18:00 a 21:00); real [POR LLENAR] |
 
-**Objetivo (planeado en cronograma).** Navegar a una meta; ajustar límites de velocidad y tolerancias.
+**Objetivo (planeado en cronograma).** Validar mapa con recorrido independiente y documentar procedimiento.
 
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
+**Desarrollo y resultados.** [POR LLENAR por el equipo]. No hay commits ni archivos con esta fecha en el repositorio de código ni en el Repositorio General.
 
 **Problemas y troubleshooting.** [POR LLENAR por el equipo]
 
 **Próximos pasos.** [POR LLENAR por el equipo]
 
-## Semana 9 · 06/10 – 08/10 · Rutas y metas
-
-Sin commits ni archivos fechados esta semana en el repositorio.
+## Semana 7 · 06/10 – 08/10 · Localización
 
 #### Martes 6 de octubre de 2026 · Laboratorio
 
@@ -469,11 +507,11 @@ Sin commits ni archivos fechados esta semana en el repositorio.
 | --- | --- |
 | Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión A) |
 | Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
+| Duración | 3 h planeadas (18:00 a 21:00); real [POR LLENAR] |
 
-**Objetivo (planeado en cronograma).** Definir tres puntos objetivo y secuencia de rutas.
+**Objetivo (planeado en cronograma).** Configurar localización dentro del mapa y pose inicial.
 
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
+**Desarrollo y resultados.** [POR LLENAR por el equipo]. No hay commits ni archivos con esta fecha en el repositorio de código ni en el Repositorio General.
 
 **Problemas y troubleshooting.** [POR LLENAR por el equipo]
 
@@ -485,17 +523,17 @@ Sin commits ni archivos fechados esta semana en el repositorio.
 | --- | --- |
 | Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión B) |
 | Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
+| Duración | 3 h planeadas (18:00 a 21:00); real [POR LLENAR] |
 
-**Objetivo (planeado en cronograma).** Ejecutar pruebas repetidas y registrar tiempo, error y fallos.
+**Objetivo (planeado en cronograma).** Medir estabilidad de localización desde posiciones distintas.
 
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
+**Desarrollo y resultados.** [POR LLENAR por el equipo]. No hay commits ni archivos con esta fecha en el repositorio de código ni en el Repositorio General.
 
 **Problemas y troubleshooting.** [POR LLENAR por el equipo]
 
 **Próximos pasos.** [POR LLENAR por el equipo]
 
-## Semana 10 · 13/10 – 15/10 · Fusión para obstáculos
+## Semana 8 · 13/10 – 15/10 · Navegación inicial
 
 #### Martes 13 de octubre de 2026 · Laboratorio
 
@@ -597,7 +635,7 @@ La app se conecta sola por el punto de acceso del robot (`HW-25012479`, `192.168
 
 **Próximos pasos.** Manejo manual desde la app.
 
-## Semana 11 · 20/10 – 22/10 · Robustez e integración
+## Semana 9 · 20/10 – 22/10 · Rutas y metas
 
 #### Martes 20 de octubre de 2026 · Laboratorio
 
@@ -674,9 +712,7 @@ Página de demo con la historia RoboMeshA → Digit 5, imágenes reales del robo
 
 **Próximos pasos.** Datos reales de batería y LiDAR en la app.
 
-## Semana 12 · 27/10 – 29/10 · Validación formal
-
-Sin commits ni archivos fechados esta semana en el repositorio.
+## Semana 10 · 27/10 – 29/10 · Fusión para obstáculos
 
 #### Martes 27 de octubre de 2026 · Laboratorio
 
@@ -684,11 +720,11 @@ Sin commits ni archivos fechados esta semana en el repositorio.
 | --- | --- |
 | Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión A) |
 | Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
+| Duración | 3 h planeadas (18:00 a 21:00); real [POR LLENAR] |
 
-**Objetivo (planeado en cronograma).** Diseñar protocolo de prueba y criterios de aceptación.
+**Objetivo (planeado en cronograma).** Integrar LIDAR y profundidad para identificar obstáculos relevantes.
 
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
+**Desarrollo y resultados.** [POR LLENAR por el equipo]. No hay commits ni archivos con esta fecha en el repositorio de código ni en el Repositorio General.
 
 **Problemas y troubleshooting.** [POR LLENAR por el equipo]
 
@@ -700,17 +736,17 @@ Sin commits ni archivos fechados esta semana en el repositorio.
 | --- | --- |
 | Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión B) |
 | Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
+| Duración | 3 h planeadas (18:00 a 21:00); real [POR LLENAR] |
 
-**Objetivo (planeado en cronograma).** Ejecutar pruebas formales, consolidar métricas y seleccionar evidencia final.
+**Objetivo (planeado en cronograma).** Probar parada, desvío o replanteamiento ante obstáculos controlados.
 
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
+**Desarrollo y resultados.** [POR LLENAR por el equipo]. No hay commits ni archivos con esta fecha en el repositorio de código ni en el Repositorio General.
 
 **Problemas y troubleshooting.** [POR LLENAR por el equipo]
 
 **Próximos pasos.** [POR LLENAR por el equipo]
 
-## Semana 13 · 03/11 – 05/11 · Comunicación PAP
+## Semana 11 · 03/11 – 05/11 · Robustez e integración
 
 #### Martes 3 de noviembre de 2026 · Laboratorio
 
@@ -718,11 +754,11 @@ Sin commits ni archivos fechados esta semana en el repositorio.
 | --- | --- |
 | Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión A) |
 | Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
+| Duración | 3 h planeadas (18:00 a 21:00); real [POR LLENAR] |
 
-**Objetivo (planeado en cronograma).** Redactar resultados, alcance, limitaciones e impacto educativo/social.
+**Objetivo (planeado en cronograma).** Pruebas de extremos: iluminación, obstáculos, pérdida parcial de datos y reinicio.
 
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
+**Desarrollo y resultados.** [POR LLENAR por el equipo]. No hay commits ni archivos con esta fecha en el repositorio de código ni en el Repositorio General.
 
 **Problemas y troubleshooting.** [POR LLENAR por el equipo]
 
@@ -756,7 +792,7 @@ Freno LiDAR con visión trasera, IP fija persistente, joystick de 360° y de cá
 
 **Próximos pasos.** Medir la latencia del manejo y validar en movimiento.
 
-## Semana 14 · 10/11 – 12/11 · Cierre y demostración
+## Semana 12 · 10/11 – 12/11 · Validación formal
 
 #### Martes 10 de noviembre de 2026 · Laboratorio
 
@@ -821,17 +857,17 @@ for index, message in enumerate(messages):
 | --- | --- |
 | Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión B) |
 | Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
+| Duración | 3 h planeadas (18:00 a 21:00); real [POR LLENAR] |
 
-**Objetivo (planeado en cronograma).** Demostración final, entrega de repositorio/documentación y retrospectiva.
+**Objetivo (planeado en cronograma).** Ejecutar pruebas formales, consolidar métricas y seleccionar evidencia final.
 
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
+**Desarrollo y resultados.** [POR LLENAR por el equipo]. No hay commits ni archivos con esta fecha en el repositorio de código ni en el Repositorio General.
 
 **Problemas y troubleshooting.** [POR LLENAR por el equipo]
 
 **Próximos pasos.** [POR LLENAR por el equipo]
 
-## Semana 15 · 17/11 – 19/11 · Reporte técnico y ajustes finales (fuera del cronograma de 14 semanas)
+## Semana 13 · 17/11 – 19/11 · Comunicación PAP
 
 #### Martes 17 de noviembre de 2026 · Laboratorio
 
@@ -892,17 +928,17 @@ def battery_percent(millivolts):
 | --- | --- |
 | Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión B) |
 | Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
+| Duración | 3 h planeadas (18:00 a 21:00); real [POR LLENAR] |
 
-**Objetivo (planeado en cronograma).** [POR LLENAR por el equipo]
+**Objetivo (planeado en cronograma).** Preparar cartel, demostración y guion de presentación; ensayo técnico.
 
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
+**Desarrollo y resultados.** [POR LLENAR por el equipo]. No hay commits ni archivos con esta fecha en el repositorio de código ni en el Repositorio General.
 
 **Problemas y troubleshooting.** [POR LLENAR por el equipo]
 
 **Próximos pasos.** [POR LLENAR por el equipo]
 
-## Semana 16 · 24/11 – 26/11 · Entregables finales (fuera del cronograma de 14 semanas)
+## Semana 14 · 24/11 – 26/11 · Cierre y demostración
 
 #### Martes 24 de noviembre de 2026 · Laboratorio
 
@@ -962,7 +998,7 @@ Se agregó la foto frontal del JetAuto ensamblado con sus partes etiquetadas (c�
 
 **Próximos pasos.** Enviar el cartel corregido al asesor y atender la siguiente revisión.
 
-## Semana 17 · 30/11 – 01/12 · Correcciones del cartel y cierre de la bitácora (fuera del cronograma)
+## Semana 15 · 30/11 – 01/12 · Correcciones finales del cartel y cierre de la bitácora (fuera del cronograma de 14 semanas)
 
 #### Lunes 30 de noviembre de 2026 · Trabajo autónomo
 
@@ -1011,12 +1047,19 @@ Versión 3 del cartel: [`output/cartel/Cartel_PAP_Equipo3_O2026_v3.pdf`](../outp
 | Asistentes | Ulises; resto [POR LLENAR] |
 | Duración | [POR LLENAR] |
 
-**Objetivo.** Cerrar la bitácora con las sesiones del cartel y los datos del equipo.
+**Objetivo.** Cerrar la bitácora con las sesiones del cartel, los datos del equipo y los documentos del Repositorio General.
 
-**Desarrollo y resultados.** Se agregaron las entradas del 26 y 30 de noviembre, los nombres de los cinco integrantes, el asesor y la coordinadora, y se guardaron en el repositorio la versión 3 del cartel y la foto frontal del robot. Se buscaron bitácoras de semestres anteriores como referencia de formato; no hay copia en el repositorio de código ni en la computadora del equipo (están en el Repositorio General de SharePoint).
+**Desarrollo y resultados.**
+
+- Se agregaron las entradas del 26 y 30 de noviembre, los integrantes con sus roles, el docente y la coordinadora.
+- Se revisaron las bitácoras de los otros equipos en el Repositorio General (Diseño Nuevo RoboMesha, Simulación Dinámica y Control, y Acoplamiento y Modificación Estructural) para igualar el formato: encabezado con fecha, tipo, asistentes y duración; objetivo; evidencia; problemas; próximos pasos.
+- Se incorporaron las sesiones de las primeras semanas con los documentos que el equipo había subido al Repositorio General (bitácora inicial, inventario, guía de ROS 2, parámetros, modelo cinemático y marco teórico del LiDAR), con su fecha y hora de carga.
+- Se corrigió el calendario: la semana 1 es la del 25 de agosto.
+- Se guardaron en el repositorio de código la versión 3 del cartel y la foto frontal del robot.
 
 **Problemas y troubleshooting.**
 
-- **Las bitácoras de semestres anteriores no son accesibles fuera de SharePoint**: hace falta descargarlas con la sesión de ITESO para comparar el formato.
+- **El Repositorio General pide la sesión de ITESO**: se consultó desde el navegador de un integrante con su cuenta.
+- **La bitácora anterior suponía que el semestre empezó el 11 de agosto**: las fechas de los documentos del equipo y de las bitácoras de los otros equipos muestran que las sesiones empezaron el 25 de agosto; se quitaron las dos semanas que no existieron.
 
-**Próximos pasos.** Llenar asistentes y duración de cada sesión y las semanas sin evidencia (1, 2, 4, 9 y 12); subir la bitácora a la carpeta del equipo en el Repositorio General.
+**Próximos pasos.** Llenar asistentes y duración de cada sesión y las sesiones sin evidencia; subir esta bitácora a la carpeta Bitacora del equipo en el Repositorio General.
