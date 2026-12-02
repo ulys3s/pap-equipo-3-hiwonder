@@ -1,6 +1,12 @@
 # Bitácora — Equipo 3, Navegación y Percepción (HiWonder JetAuto)
 
-PAP 4D08 · ITESO · Otoño 2026 · Profesor: Jorge A. Lizárraga · Repositorio: [ulys3s/pap-equipo-3-hiwonder](https://github.com/ulys3s/pap-equipo-3-hiwonder)
+PAP 4D08 · Programa de Desarrollo Tecnológico para la Sustentabilidad Ambiental, Energética y Alimentaria III · ITESO · Otoño 2026
+
+Asesor: Guillermo Luis Osuna González · Coordinadora: Jaqueline Bernal
+
+Integrantes: Ulises Jesús Pérez González, Diego Hernández Mora, Ricardo Becerra Hernández, Adán Tadeo Chávez Cabrales y Juan Carlos Vázquez Téllez (Ingeniería en Mecatrónica e Ingeniería Mecánica)
+
+Repositorio: [ulys3s/pap-equipo-3-hiwonder](https://github.com/ulys3s/pap-equipo-3-hiwonder)
 
 Una entrada por sesión de laboratorio (dos por semana) y una por cada sesión de trabajo autónomo. Cada entrada sigue los lineamientos: encabezado, objetivo, desarrollo con evidencia, problemas y troubleshooting, y próximos pasos; las secciones opcionales (decisiones de diseño, referencias, materiales) aparecen sólo donde aplican.
 
@@ -30,7 +36,8 @@ Una entrada por sesión de laboratorio (dos por semana) y una por cada sesión d
 | 13 | 03/11 – 05/11 | Comunicación PAP | 05/11 |
 | 14 | 10/11 – 12/11 | Cierre y demostración | 10/11 |
 | 15 | 17/11 – 19/11 | Reporte técnico y ajustes finales (fuera del cronograma de 14 semanas) | 17/11 |
-| 16 | 24/11 – 26/11 | Entregables finales (fuera del cronograma de 14 semanas) | 24/11 |
+| 16 | 24/11 – 26/11 | Entregables finales (fuera del cronograma de 14 semanas) | 24/11, 26/11 |
+| 17 | 30/11 – 01/12 | Correcciones del cartel y cierre de la bitácora (fuera del cronograma) | 30/11, 01/12 |
 
 ## Semana 1 · 11/08 – 13/08 · Arranque y alcance
 
@@ -923,14 +930,93 @@ Reporte técnico en Word con las 7 secciones del PAP (tutorial de replicación, 
 
 | Campo | Dato |
 | --- | --- |
-| Tipo de sesión | Laboratorio PAP (planeado en cronograma: Sesión B) · próxima sesión, aún no ocurre |
-| Asistentes | [POR LLENAR por el equipo] |
-| Duración | 3 h planeadas; real [POR LLENAR] |
+| Tipo de sesión | Laboratorio PAP (por confirmar: el trabajo se hizo entre 18:00 y 18:40, el horario de clase) |
+| Asistentes | Ulises; resto [POR LLENAR] |
+| Duración | [POR LLENAR] (evidencia: archivos del cartel fechados entre 18:08 y 18:35) |
 
-**Objetivo (planeado en cronograma).** [POR LLENAR por el equipo]
+**Objetivo.** Corregir el cartel de la Exposición PAP con la primera ronda de observaciones del asesor e incluir la foto frontal del robot.
 
-**Desarrollo y resultados.** [POR LLENAR por el equipo] — no hay commits ni archivos con esta fecha en el repositorio.
+**Desarrollo y resultados.**
 
-**Problemas y troubleshooting.** [POR LLENAR por el equipo]
+El asesor devolvió el cartel (90 × 120 cm) con comentarios en el PDF. Se aplicaron sobre el PowerPoint del equipo:
 
-**Próximos pasos.** [POR LLENAR por el equipo]
+| Observación del asesor | Cambio aplicado |
+| --- | --- |
+| Encabezado y título ("¿sí es autónomo?") | Encabezado con el nombre del programa; título "Navegación y percepción en plataforma móvil para robótica educativa"; "Robot Explorador" queda como nombre de la aplicación |
+| Redacción en primera persona | Resumen, introducción, objetivos y metodología en forma impersonal; se quitó "14 semanas" |
+| Objetivos | Se retiró el objetivo asignado; ocho objetivos particulares con verbo en infinitivo y hardware real (cámara RGB-D, no estéreo) |
+| Metodología | Fases de EPICS in IEEE y dinámica semanal (sesión A, sesión B, evidencia, revisión); sin etiquetas de avance |
+| "¿Esto es parte de la cámara?" (YOLOv5s) | Se aclaró que el detector corre en la GPU de la Jetson |
+| "¿ALTO es extra a las seis capas?" | ALTO descrito como paro global por encima de las seis capas |
+| Pendientes e impacto social | Pasaron a Trabajo futuro; Resultados conserva sólo lo validado en el robot |
+
+Se agregó la foto frontal del JetAuto ensamblado con sus partes etiquetadas (cámara RGB-D, soporte pan-tilt, LiDAR, Jetson, pantalla, motores, chasis y ruedas mecanum) en el recuadro "Prototipo físico y validación".
+
+![Foto frontal del JetAuto con sus partes etiquetadas](figuras/jetauto_frontal_etiquetado.jpg)
+
+**Problemas y troubleshooting.**
+
+- **Faltaban datos físicos que pidió el asesor** (ancho del robot y referencia del centro de gravedad): se dejaron marcados en el cartel y el equipo los completó después: 145 mm de ancho y centro de gravedad a 45 mm sobre el piso.
+- **El texto se desbordaba de los recuadros al alargar hipótesis e introducción**: se reacomodó la columna izquierda (alto de cada recuadro) y se revisó con una exportación a PDF.
+- **Un autor aparecía dos veces en el cartel anotado**: se dejó una sola vez y se completaron los nombres de los cinco integrantes.
+
+**Próximos pasos.** Enviar el cartel corregido al asesor y atender la siguiente revisión.
+
+## Semana 17 · 30/11 – 01/12 · Correcciones del cartel y cierre de la bitácora (fuera del cronograma)
+
+#### Lunes 30 de noviembre de 2026 · Trabajo autónomo
+
+| Campo | Dato |
+| --- | --- |
+| Tipo de sesión | Trabajo autónomo |
+| Asistentes | Ulises; resto [POR LLENAR] |
+| Duración | [POR LLENAR] (evidencia: PDF anotado recibido a las 11:54 y versión 3 exportada a las 11:57) |
+
+**Objetivo.** Aplicar la segunda ronda de observaciones del asesor al cartel (21 comentarios en el PDF).
+
+**Desarrollo y resultados.**
+
+Versión 3 del cartel: [`output/cartel/Cartel_PAP_Equipo3_O2026_v3.pdf`](../output/cartel/Cartel_PAP_Equipo3_O2026_v3.pdf).
+
+| Observación del asesor | Cambio aplicado |
+| --- | --- |
+| Agregar a la coordinadora y revisar la ortografía de los nombres | Jaqueline Bernal en Asesores; acentos en los apellidos |
+| Estadística de PISA y Propósito Social como texto continuo | Introducción en un solo párrafo, con 34 % y 69 % dentro del texto |
+| Hipótesis cuantificable y sin trabajo futuro | Criterios medibles: mapa con celdas de 5 cm, paro ante un obstáculo a menos de 0.35 m avanzando a 0.20 m/s y latencia de mando menor a 50 ms |
+| Metodología sin redacción telegráfica | Las seis fases en oraciones completas, separando lo hecho de lo que queda para etapas posteriores |
+| En hardware, sólo hardware y el modelo en la descripción | "LiDAR: Slamtec A1…", "Cámara: Orbbec Astra Pro Plus…"; se quitó la mención a YOLOv5s |
+| Cita del chasis en formato APA | (Villaseñor Padilla, 2025) y su entrada en Referencias |
+| Notación de los parámetros igual a la de las ecuaciones | r, lx y ly con la tipografía de las ecuaciones |
+| Conclusiones sin encabezados valorativos | Cuatro oraciones completas sobre lo verificado y lo pendiente |
+| Justificar texto y evitar comillas angulares | Texto justificado en todas las secciones; comillas inglesas o sin comillas |
+
+![Miniatura de la versión 3 del cartel](figuras/cartel_v3_miniatura.jpg)
+
+**Problemas y troubleshooting.**
+
+- **PowerPoint corta las líneas distinto que la vista previa en PDF**: en la versión anterior un objetivo quedó fuera de su recuadro al exportar desde PowerPoint. Se dejó holgura en cada recuadro y se pidió revisar el archivo abierto en PowerPoint antes de imprimir.
+- **Al quitar las tarjetas de estadística sobró espacio en Introducción y faltó en Metodología**: se redistribuyó el alto de los recuadros de la columna izquierda.
+
+**Decisiones de diseño (trade-offs).** El umbral de latencia de la hipótesis se fijó en 50 ms: es holgado frente a lo medido (10 a 15 ms del celular al motor) y se puede comprobar con la misma prueba de latencia. Queda por confirmar con el asesor.
+
+**Referencias.** Real Academia Española, *Diccionario panhispánico de dudas*, entrada "comillas" (https://www.rae.es/dpd/comillas), indicada por el asesor.
+
+**Próximos pasos.** Confirmar con el equipo los acentos de los nombres y el título exacto del reporte de Villaseñor Padilla (2025); imprimir el cartel.
+
+#### Martes 1 de diciembre de 2026 · Trabajo autónomo
+
+| Campo | Dato |
+| --- | --- |
+| Tipo de sesión | Trabajo autónomo (por confirmar si hubo sesión de laboratorio) |
+| Asistentes | Ulises; resto [POR LLENAR] |
+| Duración | [POR LLENAR] |
+
+**Objetivo.** Cerrar la bitácora con las sesiones del cartel y los datos del equipo.
+
+**Desarrollo y resultados.** Se agregaron las entradas del 26 y 30 de noviembre, los nombres de los cinco integrantes, el asesor y la coordinadora, y se guardaron en el repositorio la versión 3 del cartel y la foto frontal del robot. Se buscaron bitácoras de semestres anteriores como referencia de formato; no hay copia en el repositorio de código ni en la computadora del equipo (están en el Repositorio General de SharePoint).
+
+**Problemas y troubleshooting.**
+
+- **Las bitácoras de semestres anteriores no son accesibles fuera de SharePoint**: hace falta descargarlas con la sesión de ITESO para comparar el formato.
+
+**Próximos pasos.** Llenar asistentes y duración de cada sesión y las semanas sin evidencia (1, 2, 4, 9 y 12); subir la bitácora a la carpeta del equipo en el Repositorio General.
