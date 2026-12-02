@@ -23,14 +23,21 @@ install -m 0755 "$script_dir/jetauto_bridge.py" /opt/pap-robot/
 install -m 0644 "$script_dir/pap_navigation.py" /opt/pap-robot/
 install -m 0644 "$script_dir/pap_localization.launch.py" /opt/pap-robot/
 install -m 0755 "$script_dir/pap-mapping-mode.sh" /opt/pap-robot/
+install -m 0755 "$script_dir/pap-lidar-start.sh" /opt/pap-robot/
+install -m 0755 "$script_dir/pap-sensor-watchdog.sh" /opt/pap-robot/
+install -m 0755 "$script_dir/pap-eth-static.sh" /opt/pap-robot/
+install -m 0755 "$script_dir/pap-battery-guard.sh" /opt/pap-robot/
+install -m 0755 "$script_dir/pap-clock-floor.sh" /opt/pap-robot/
 # Parámetros SLAM PAP: copia de los de HiWonder con menos recálculo del mapa y
-# más escaneos durante los giros. PAP_SLAM_PROFILE=original en el servicio revierte.
+# más escaneos: uno cada 10 cm o 11° (antes 15 cm/17°), porque el mapeo ahora va
+# a 25 cm/s y gira a 0.5 rad/s. Alcance 12 m (el del LiDAR A1) para labs grandes.
+# PAP_SLAM_PROFILE=original en el servicio revierte.
 hiwonder_slam=/home/ubuntu/ros2_ws/src/slam/config/slam.yaml
 if [[ -f "$hiwonder_slam" ]]; then
   sed -E \
     -e 's/^([[:space:]]*map_update_interval:).*/\1 1.0/' \
-    -e 's/^([[:space:]]*minimum_travel_distance:).*/\1 0.15/' \
-    -e 's/^([[:space:]]*minimum_travel_heading:).*/\1 0.3/' \
+    -e 's/^([[:space:]]*minimum_travel_distance:).*/\1 0.10/' \
+    -e 's/^([[:space:]]*minimum_travel_heading:).*/\1 0.2/' \
     -e 's/^([[:space:]]*minimum_time_interval:).*/\1 0.3/' \
     "$hiwonder_slam" > /opt/pap-robot/slam_pap.yaml
   chmod 0644 /opt/pap-robot/slam_pap.yaml
@@ -41,6 +48,13 @@ install -m 0644 "$script_dir/pap-robot-core.service" /etc/systemd/system/
 install -m 0644 "$script_dir/pap-yolo.service" /etc/systemd/system/
 install -m 0644 "$script_dir/pap-jetauto-bridge.service" /etc/systemd/system/
 install -m 0644 "$script_dir/pap-slam.service" /etc/systemd/system/
+install -m 0644 "$script_dir/pap-sensor-watchdog.service" /etc/systemd/system/
+install -m 0644 "$script_dir/pap-eth-static.service" /etc/systemd/system/
+install -m 0644 "$script_dir/pap-battery-guard.service" /etc/systemd/system/
+install -m 0644 "$script_dir/pap-clock-floor.service" "$script_dir/pap-clock-floor.timer" "$script_dir/pap-clock-save.service" /etc/systemd/system/
+# El puente escribe aquí nav_mode.json y default_map con archivo temporal: necesita
+# ser dueño de la carpeta, no sólo de los archivos.
+install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot
 install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot/maps
 install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot/captures
 install -d -o ubuntu -g ubuntu -m 0755 /var/lib/pap-robot/routes
@@ -69,8 +83,8 @@ fi
 
 systemctl daemon-reload
 systemctl disable --now start_app_node.service || true
-systemctl enable pap-robot-core.service pap-yolo.service pap-jetauto-bridge.service pap-slam.service
+systemctl enable pap-robot-core.service pap-yolo.service pap-jetauto-bridge.service pap-slam.service pap-sensor-watchdog.service pap-eth-static.service pap-battery-guard.service pap-clock-floor.service pap-clock-floor.timer
 systemctl restart pap-robot-core.service
-systemctl start pap-yolo.service pap-slam.service pap-jetauto-bridge.service
+systemctl start pap-yolo.service pap-slam.service pap-jetauto-bridge.service pap-sensor-watchdog.service pap-battery-guard.service
 
 echo "Modo PAP instalado con cámara RGB-D Orbbec."

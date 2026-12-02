@@ -1,0 +1,12 @@
+[Unit]
+Description=PAP: reinicia el núcleo del robot si la batería o el LiDAR dejan de publicar
+After=pap-robot-core.service pap-jetauto-bridge.service
+
+[Service]
+Type=simple
+ExecStart=/opt/pap-robot/pap-sensor-watchdog.sh
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

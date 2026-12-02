@@ -80,7 +80,7 @@ def battery_text(raw):
     if raw is None:
         return "La lectura de batería todavía no está disponible."
     volts = raw / 1000.0 if raw > 100 else float(raw)
-    percentage = round(max(0.0, min(100.0, (volts - 10.0) / 2.3 * 100.0)))
+    percentage = round(max(0.0, min(100.0, (volts - 10.9) / 1.6 * 100.0)))
     return f"La batería marca {volts:.2f} voltios, aproximadamente {percentage} por ciento."
 
 

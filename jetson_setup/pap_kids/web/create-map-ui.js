@@ -56,7 +56,10 @@ async function pollCreate() {
     if (last.interrupted && !last.map_name) {
       createFeedback("⚠️ El mapeo se detuvo: " + (last.finish_reason || "sin motivo") + ".", "warn");
     } else {
-      createFeedback("💾 Mapa guardado como “" + cmu.savedName + "”" +
+      const lowBattery = last.interrupted && /batería/i.test(last.finish_reason || "");
+      if (lowBattery) toast("🔋 Batería baja: el robot se detuvo y se guardó el mapa. Conecta el cargador.");
+      createFeedback((lowBattery ? "🔋 Batería baja: el robot se detuvo. " : "") +
+        "💾 Mapa guardado como “" + cmu.savedName + "”" +
         (last.known_percent != null ? " (" + Math.round(last.known_percent) + " % conocido)." : ".") +
         " Ya aparece en Mapas.", "good");
     }

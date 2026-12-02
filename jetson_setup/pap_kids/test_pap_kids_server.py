@@ -181,6 +181,21 @@ class MissionServerTest(unittest.TestCase):
         self.assertEqual(self.post("/api/drive", {"token": token, "linear_mps": 0.1, "angular_rps": 0,
                                                   "seconds": 300})[0], 400)
 
+    def test_drive_accepts_sideways(self):
+        token = self.unlock()
+        status, body = self.post("/api/drive", {"token": token, "linear_mps": 0.0, "angular_rps": 0, "lateral_mps": 0.1})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.post("/api/drive", {"token": token, "linear_mps": 0, "angular_rps": 0, "lateral_mps": "x"})[0], 400)
+
+    def test_camera_pan_requires_adult_and_is_limited(self):
+        self.assertEqual(self.post("/api/camera/pan", {"position": 500})[0], 403)
+        token = self.unlock()
+        status, body = self.post("/api/camera/pan", {"token": token, "position": 5000})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["position"], 900)
+        self.assertEqual(self.post("/api/camera/pan", {"token": token, "position": "x"})[0], 400)
+        self.assertEqual(self.post("/api/camera/pan", {"token": token, "position": 500, "duration": 1})[0], 400)
+
     def test_demo_drive_moves_and_stops_at_walls(self):
         robot = kids.KidsHandler.demo
         robot.route = None

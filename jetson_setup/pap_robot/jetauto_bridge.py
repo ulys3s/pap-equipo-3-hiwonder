@@ -6,6 +6,7 @@ import json
 import math
 import os
 import signal
+import socket
 import threading
 import time
 import zipfile
@@ -26,9 +27,11 @@ from rclpy.qos import qos_profile_sensor_data
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from sensor_msgs.msg import Image, LaserScan, PointCloud2
+from rclpy.serialization import deserialize_message
 from sensor_msgs_py import point_cloud2
+from ros_robot_controller_msgs.msg import ServoPosition, ServosPosition
 from std_msgs.msg import UInt16
-from std_srvs.srv import Trigger
+from std_srvs.srv import SetBool, Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
 
 import pap_navigation as nav
@@ -45,17 +48,42 @@ ARM_MAX_SECONDS = 930
 # Distancias LiDAR medidas desde el sensor. El robot empieza a maniobrar antes
 # de estos límites y los usa como paro duro, no como punto inicial de frenado.
 FRONT_HARD_STOP_M = 0.30
+# Rutas y mapeo: el paro al frente crece con la velocidad (reacción + frenado) desde
+# esta base. A 12 cm/s queda en ~30 cm, como antes; a 25 cm/s en ~38 cm.
+AUTO_STOP_BASE_M = float(os.environ.get("PAP_AUTO_STOP_BASE_M", "0.25"))
 SIDE_HARD_STOP_M = 0.20
 FRONT_MANEUVER_M = 0.42
 SIDE_MANEUVER_M = 0.27
 TURN_HARD_STOP_M = 0.20
-BATTERY_EMPTY_MV = 10000
-BATTERY_FULL_MV = 12300
-BATTERY_MIN_PERCENT = 10
-MIN_MOTION_BATTERY_MV = BATTERY_EMPTY_MV + (
-    (BATTERY_FULL_MV - BATTERY_EMPTY_MV) * BATTERY_MIN_PERCENT // 100
+# 0 % y 100 % de la batería (LiPo 3S). 10.8 V son 3.6 V por celda: todavía con margen
+# sobre la alarma de HiWonder (10 V). Por debajo de 0 % no hay movimiento.
+BATTERY_EMPTY_MV = int(os.environ.get("PAP_BATTERY_EMPTY_MV", "10800"))
+BATTERY_FULL_MV = int(os.environ.get("PAP_BATTERY_FULL_MV", "12590"))
+# Curva típica de descarga de una celda LiPo en reposo (V por celda, % de carga). El
+# voltaje no baja en línea recta: cae rápido arriba, se aplana a la mitad y se
+# desploma al final. Se reescala para que BATTERY_EMPTY_MV sea 0 % y FULL 100 %.
+LIPO_CELL_CURVE = (
+    (3.27, 0), (3.61, 5), (3.69, 10), (3.71, 15), (3.73, 20), (3.75, 25), (3.77, 30),
+    (3.79, 35), (3.80, 40), (3.82, 45), (3.84, 50), (3.85, 55), (3.87, 60), (3.91, 65),
+    (3.95, 70), (3.98, 75), (4.02, 80), (4.08, 85), (4.11, 90), (4.15, 95), (4.20, 100),
 )
+BATTERY_CELLS = 3
+BATTERY_LOW_PERCENT = int(os.environ.get("PAP_BATTERY_LOW_PERCENT", "15"))
+BATTERY_MIN_PERCENT = 0
+MIN_MOTION_BATTERY_MV = BATTERY_EMPTY_MV
+# El voltaje cae un momento al acelerar y sube otro poco al detenerse. El promedio
+# evita frenar por una caída breve, y el margen evita volver a arrancar por el rebote.
+BATTERY_FILTER_S = 5.0
+BATTERY_RESUME_MARGIN_MV = 200
+# Bajo el 0 % sostenido, pap-battery-guard apaga la Jetson. 0 lo desactiva. Si el
+# voltaje sube (cargador conectado), la cuenta vuelve a empezar.
+BATTERY_SHUTDOWN_S = float(os.environ.get("PAP_BATTERY_SHUTDOWN_S", "120"))
+BATTERY_RISING_MV = 50
 MIN_INSPECTION_BATTERY_MV = MIN_MOTION_BATTERY_MV
+# El controlador publica el voltaje periódicamente. Si deja de hacerlo (por ejemplo,
+# el USB se reconecta y su hilo de lectura muere), el último valor ya no es verdad.
+BATTERY_MAX_AGE_S = 10.0
+BATTERY_MIN_PLAUSIBLE_MV = 5000  # una batería 3S nunca baja de aquí: es una lectura vacía
 MAP_DIRECTORY = "/var/lib/pap-robot/maps"
 CAPTURE_DIRECTORY = "/var/lib/pap-robot/captures"
 MATLAB_VIEWER_PATH = "/opt/pap-robot/pap_slam2_viewer.m"
@@ -64,7 +92,7 @@ NAV_MODE_FILE = "/var/lib/pap-robot/nav_mode.json"
 ROUTE_DIRECTORY = "/var/lib/pap-robot/routes"
 DEFAULT_MAP_FILE = "/var/lib/pap-robot/default_map"
 ROUTE_TIMEOUT_S = 900
-ROUTE_SPEED_MPS = 0.10
+ROUTE_SPEED_MPS = 0.15
 ROUTE_START_MAX_M = 0.60
 ROUTE_BLOCKED_RETRIES = 4
 MISSION_MAX_LEGS = 5            # 4 puntos + regreso a Home
@@ -73,31 +101,78 @@ MISSION_ACTION_SECONDS = {"stop": 1.0, "photo": 2.0, "objects": 3.0, "lidar": 2.
 MISSION_TURNS_DEG = (90, 180, 360)
 # La app debe confirmar que sigue conectada; sin latido, la ruta se detiene.
 ROUTE_HEARTBEAT_S = 5.0
-DRIVE_MAX_LINEAR_MPS = 0.15
-DRIVE_MAX_ANGULAR_RPS = 0.60
-DRIVE_COMMAND_TTL_S = 0.45      # sin una orden nueva en este tiempo, el robot se detiene
-DRIVE_PERIOD_S = 0.08
+# Topes de velocidad. El fabricante limita a 0.2 m/s su propia app (sólo en /cmd_vel;
+# /controller/cmd_vel no se recorta). Manual llega a 0.45 m/s (≈1.5 vueltas de rueda
+# por segundo) y se ajusta sin tocar código con PAP_DRIVE_MAX_MPS.
+DRIVE_MAX_LINEAR_MPS = float(os.environ.get("PAP_DRIVE_MAX_MPS", "0.45"))
+DRIVE_MAX_ANGULAR_RPS = 1.5
+AUTO_MAX_MPS = float(os.environ.get("PAP_AUTO_MAX_MPS", "0.25"))  # rutas, misiones, mapeo
+# El LiDAR no da ningún punto en unos 120° hacia atrás (¿lo tapa el propio robot?).
+# Mientras no se aclare, hacia atrás se va despacio: el freno podría no ver nada ahí.
+DRIVE_REAR_MAX_MPS = 0.10
+DRIVE_REAR_ANGLE_DEG = 120.0
+DRIVE_SECTOR_HALF_DEG = 35.0
+DRIVE_REACTION_S = 0.35         # a más velocidad, el freno actúa desde más lejos
+# Además de lo que recorre mientras reacciona, lo que tarda en frenar (v²/2a) con
+# una desaceleración supuesta conservadora: a 0.45 m/s frena desde ~58 cm al frente.
+DRIVE_BRAKE_DECEL_MPS2 = 0.8
+# La app manda el joystick a 20 Hz por WebSocket. Sin una orden nueva en este
+# tiempo (6 órdenes perdidas seguidas) el robot se detiene solo.
+DRIVE_COMMAND_TTL_S = float(os.environ.get("PAP_DRIVE_TTL_S", "0.30"))
+DRIVE_PERIOD_S = 0.05           # 20 Hz; una orden nueva se publica al instante, sin esperar
+DRIVE_STATS_SIZE = 400
+# Arranque suave al manejar: evita el pico de corriente de ir de 0 a tope de golpe.
+# Sólo limita la orden que pide más velocidad; frenar sigue siendo inmediato.
+DRIVE_LINEAR_ACCEL_MPS2 = float(os.environ.get("PAP_DRIVE_ACCEL_MPS2", "0.60"))
+DRIVE_ANGULAR_ACCEL_RPS2 = 3.0
+# La cámara publica a 30 fps; la app la pide a 4 fps como máximo. Procesar de más
+# gasta CPU y batería todo el tiempo aunque nadie la esté viendo.
+CAMERA_PROCESS_PERIOD_S = 0.2
+# El filtro de HiWonder oculta ±92° de /scan, que por el montaje a 180° es toda la
+# mitad trasera. El freno usa /scan_raw (360°) e ignora los rebotes del propio robot,
+# con el mismo límite de 20 cm del filtro. SLAM sigue usando /scan.
+SAFETY_SCAN_TOPIC = "/scan_raw"
+SCAN_SELF_RETURN_M = 0.2
+CLOUD_SYNC_PERIOD_S = 2.0
+# Motor de la cámara: servo de bus (0-1000). Sus límites físicos no se han probado;
+# se empieza con margen y se ajustan con PAP_CAMERA_PAN_MIN / PAP_CAMERA_PAN_MAX.
+CAMERA_SERVO_ID = int(os.environ.get("PAP_CAMERA_SERVO_ID", "1"))
+CAMERA_PAN_MIN = int(os.environ.get("PAP_CAMERA_PAN_MIN", "100"))
+CAMERA_PAN_MAX = int(os.environ.get("PAP_CAMERA_PAN_MAX", "900"))
+CAMERA_PAN_CENTER = 500
+CAMERA_PAN_RATE = 400.0         # unidades por segundo como máximo
+CAMERA_PAN_FIRST_MOVE_S = 1.5   # la primera vez no se sabe dónde está: despacio
+CAMERA_PAN_CENTERED = 15
 NAV_MODE_WAIT_S = 75.0           # la app espera esto y luego sigue consultando /nav/status
 MAP_PREVIEW_MAX_PX = 1200
 EXPLORE_MIN_SECONDS = 60
-EXPLORE_MAX_SECONDS = 900
+EXPLORE_MAX_SECONDS = 1800       # 30 min
 EXPLORE_DEFAULT_SECONDS = 900
-EXPLORE_MAX_DISTANCE_M = 30.0
+# Mientras mapea, el LiDAR basta: la cámara de profundidad (~2 W) y YOLO se apagan y
+# vuelven a prender al terminar. PAP_MAPPING_CAMERA_OFF=0 los deja encendidos.
+MAPPING_CAMERA_OFF = os.environ.get("PAP_MAPPING_CAMERA_OFF", "1") != "0"
+CAMERA_TOGGLE_SERVICES = ("toggle_depth", "toggle_color")
+EXPLORE_STOP_BATTERY_PERCENT = int(os.environ.get("PAP_EXPLORE_STOP_BATTERY_PERCENT", "10"))
+EXPLORE_MAX_DISTANCE_M = 150.0   # a 8 cm/s, 30 min dan ~144 m
 EXPLORE_DEFAULT_DISTANCE_M = 25.0
+# Mapeo más rápido (antes 10/15/20 cm/s y tramos de 10/25/40 cm). El LiDAR da ~12.8
+# vueltas por segundo: a 25 cm/s el robot avanza ~2 cm entre vueltas, bien para SLAM.
 EXPLORE_SEGMENT_M = 0.10
-EXPLORE_SPEED_MPS = 0.08
+EXPLORE_SPEED_MPS = 0.12
 # Con espacio libre amplio el robot avanza tramos más largos y rápidos; cerca de
 # obstáculos vuelve al tramo corto original. Los paros duros no cambian.
-# Masa medida 3.2 kg con centro de gravedad a 45 mm: estable a 0.15 m/s, el
-# máximo que ya permite move(). Tramos largos sólo con mucho espacio libre.
+# Masa medida 3.2 kg con centro de gravedad a 45 mm: se calculó estable a 0.15 m/s.
+# 0.20 m/s y 0.40 rad/s aún no se han validado físicamente. Tramos largos sólo con
+# mucho espacio libre.
 EXPLORE_OPEN_FRONT_M = 1.20
 EXPLORE_OPEN_SIDE_M = 0.45
-EXPLORE_OPEN_SEGMENT_M = 0.40
-EXPLORE_OPEN_SPEED_MPS = 0.15
+EXPLORE_OPEN_SEGMENT_M = 0.60
+EXPLORE_OPEN_SPEED_MPS = 0.25
 EXPLORE_MID_FRONT_M = 0.80
-EXPLORE_MID_SEGMENT_M = 0.25
-EXPLORE_MID_SPEED_MPS = 0.12
-EXPLORE_TURN_SPEED_RPS = 0.30
+EXPLORE_MID_SEGMENT_M = 0.35
+EXPLORE_MID_SPEED_MPS = 0.20
+# Girar rápido es lo que más confunde al SLAM: 0.5 rad/s son ~2.2° por vuelta del LiDAR.
+EXPLORE_TURN_SPEED_RPS = 0.50
 EXPLORE_HEADING_TOLERANCE_DEG = 12.0
 EXPLORE_LOOKAHEAD_M = 0.40
 EXPLORE_FRONTIER_MIN_CELLS = 6
@@ -119,6 +194,64 @@ AUTO_ARM_ON_BOOT = os.environ.get("PAP_AUTO_ARM_ON_BOOT", "0").strip().lower() i
 RESET_SLAM_ON_EXPLORE = os.environ.get(
     "PAP_RESET_SLAM_ON_EXPLORE", "1"
 ).strip().lower() in ("1", "true", "yes", "on")
+
+
+def lipo_charge(millivolts):
+    """% de carga de la curva LiPo (sin reescalar) para el voltaje total del paquete."""
+    cell = millivolts / 1000.0 / BATTERY_CELLS
+    points = LIPO_CELL_CURVE
+    if cell <= points[0][0]:
+        return 0.0
+    for (v0, p0), (v1, p1) in zip(points, points[1:]):
+        if cell <= v1:
+            return p0 + (p1 - p0) * (cell - v0) / (v1 - v0)
+    return 100.0
+
+
+def battery_percent(millivolts):
+    """0 a 100 con la curva LiPo entre BATTERY_EMPTY_MV y BATTERY_FULL_MV, o None sin lectura."""
+    if millivolts is None:
+        return None
+    low, high = lipo_charge(BATTERY_EMPTY_MV), lipo_charge(BATTERY_FULL_MV)
+    span = (lipo_charge(millivolts) - low) * 100.0 / (high - low)
+    return int(round(clamp(span, 0, 100)))
+
+
+def drive_direction_deg(linear, lateral):
+    """Hacia dónde va el robot: 0 al frente, 90 a su izquierda, ±180 atrás."""
+    return math.degrees(math.atan2(lateral, linear))
+
+
+def auto_stop_distance(speed):
+    """Paro al frente para rutas y mapeo: base + lo que recorre al reaccionar y frenar."""
+    speed = abs(speed)
+    return AUTO_STOP_BASE_M + speed * DRIVE_REACTION_S + speed * speed / (2.0 * DRIVE_BRAKE_DECEL_MPS2)
+
+
+def drive_stop_distance(direction_deg, speed):
+    """Distancia de freno desde el LiDAR: mayor hacia el frente y a más velocidad."""
+    forwardness = abs(math.cos(math.radians(direction_deg)))
+    return (SIDE_HARD_STOP_M + (FRONT_HARD_STOP_M - SIDE_HARD_STOP_M) * forwardness
+            + speed * DRIVE_REACTION_S + speed * speed / (2.0 * DRIVE_BRAKE_DECEL_MPS2))
+
+
+def limit_drive_speed(linear, lateral):
+    """Aplica el tope de velocidad, y el tope menor hacia atrás, sin cambiar la dirección."""
+    speed = math.hypot(linear, lateral)
+    if speed < 1e-6:
+        return 0.0, 0.0
+    limit = DRIVE_MAX_LINEAR_MPS
+    if abs(drive_direction_deg(linear, lateral)) > DRIVE_REAR_ANGLE_DEG:
+        limit = min(limit, DRIVE_REAR_MAX_MPS)
+    scale = min(1.0, limit / speed)
+    return linear * scale, lateral * scale
+
+
+def ramp_toward(current, target, max_step):
+    """Siguiente orden hacia target: subir es gradual; bajar o frenar, inmediato."""
+    if target * current < 0 or abs(target) <= abs(current):
+        return target if target * current >= 0 else 0.0
+    return math.copysign(min(abs(target), abs(current) + max_step), target)
 
 
 def clamp(value, low, high):
@@ -174,7 +307,12 @@ class JetAutoBridge(Node):
         self.rgb = None
         self.rgb_encoding = None
         self.rgb_time = 0.0
-        self.battery_mv = None
+        self.battery_value_mv = None
+        self.battery_time = 0.0
+        self.battery_samples = deque()
+        self.battery_locked = False
+        self.battery_below_since = None
+        self.battery_below_min = None
         self.objects = []
         self.objects_seq = 0
         self.objects_time = 0.0
@@ -221,20 +359,37 @@ class JetAutoBridge(Node):
         self.drive_active = False
         self.drive_block_reason = None
         self.drive_grid = (None, None)
+        self.camera_paused_for_mapping = False
+        # Despierta al trabajador de manejo en cuanto llega una orden nueva.
+        self.drive_wake = threading.Event()
+        self.drive_received_at = 0.0
+        self.drive_seq = 0
+        self.drive_stats = deque(maxlen=DRIVE_STATS_SIZE)      # ms: orden recibida -> publicada
+        self.drive_handle_ms = deque(maxlen=DRIVE_STATS_SIZE)  # ms: manejo HTTP de /drive
 
         self.cmd_pub = self.create_publisher(Twist, "/controller/cmd_vel", 1)
         self.initial_pose_pub = self.create_publisher(PoseWithCovarianceStamped, "/initialpose", 1)
+        self.servo_pub = self.create_publisher(ServosPosition, "/ros_robot_controller/bus_servo/set_position", 1)
+        self.camera_pan = None
         self.create_subscription(Odometry, "/odom", self._on_odom, 10)
         self.create_subscription(Odometry, "/odom_raw", self._on_motion_odom, 10)
-        self.create_subscription(LaserScan, "/scan", self._on_scan, qos_profile_sensor_data)
-        self.create_subscription(Image, "/depth_cam/depth/image_raw", self._on_depth, qos_profile_sensor_data)
-        self.create_subscription(Image, "/depth_cam/rgb/image_raw", self._on_rgb, qos_profile_sensor_data)
+        self.create_subscription(LaserScan, SAFETY_SCAN_TOPIC, self._on_scan, qos_profile_sensor_data)
+        # raw=True: deserializar cada cuadro en Python es lo que más CPU gastaba,
+        # aunque luego se descartara. Sólo se convierten los cuadros que se usan.
         self.create_subscription(
-            PointCloud2,
-            "/depth_cam/depth/points",
-            self._on_point_cloud,
-            qos_profile_sensor_data,
+            Image, "/depth_cam/depth/image_raw",
+            self._throttled(Image, "depth_time", CAMERA_PROCESS_PERIOD_S, self._on_depth),
+            qos_profile_sensor_data, raw=True,
         )
+        self.create_subscription(
+            Image, "/depth_cam/rgb/image_raw",
+            self._throttled(Image, "rgb_time", CAMERA_PROCESS_PERIOD_S, self._on_rgb),
+            qos_profile_sensor_data, raw=True,
+        )
+        # La nube de puntos sólo alimenta el mapa 3D: fuera de un mapeo no se pide,
+        # y así la cámara tampoco tiene que calcularla.
+        self.cloud_subscription = None
+        self.create_timer(CLOUD_SYNC_PERIOD_S, self._sync_cloud_subscription)
         self.create_subscription(UInt16, "/ros_robot_controller/battery", self._on_battery, 10)
         self.create_subscription(ObjectsInfo, "/yolov5/object_detect", self._on_objects, 10)
         map_qos = QoSProfile(
@@ -263,13 +418,36 @@ class JetAutoBridge(Node):
             self.motion_odom = msg
             self.motion_odom_time = time.monotonic()
 
+    def _throttled(self, msg_type, stamp_attr, period, handler):
+        def callback(data):
+            if time.monotonic() - getattr(self, stamp_attr) >= period:
+                handler(deserialize_message(data, msg_type))
+        return callback
+
+    def _cloud_wanted(self):
+        return self.exploration_active or nav.read_mode(NAV_MODE_FILE)["mode"] == "slam"
+
+    def _sync_cloud_subscription(self):
+        wanted = self._cloud_wanted()
+        if wanted and self.cloud_subscription is None:
+            self.cloud_subscription = self.create_subscription(
+                PointCloud2, "/depth_cam/depth/points",
+                self._throttled(PointCloud2, "cloud_last_processed", POINT_CLOUD_PERIOD_S, self._on_point_cloud),
+                qos_profile_sensor_data, raw=True,
+            )
+        elif not wanted and self.cloud_subscription is not None:
+            self.destroy_subscription(self.cloud_subscription)
+            self.cloud_subscription = None
+
     def _on_scan(self, msg):
+        msg.range_min = max(msg.range_min, SCAN_SELF_RETURN_M)
         with self.state_lock:
             self.scan = msg
             self.scan_time = time.monotonic()
 
     def _on_rgb(self, msg):
         """Keep the newest RGB frame as BGR without requiring cv_bridge."""
+        now = time.monotonic()
         try:
             encoding = msg.encoding.lower()
             channels = {
@@ -294,17 +472,55 @@ class JetAutoBridge(Node):
             else:
                 image = pixels.copy()
             with self.state_lock:
-                self.rgb = image.copy()
+                self.rgb = image
                 self.rgb_encoding = msg.encoding
-                self.rgb_time = time.monotonic()
+                self.rgb_time = now
         except Exception as exc:
             self.get_logger().warning("No se pudo leer imagen RGB: %s" % exc)
 
     def _on_battery(self, msg):
+        value = int(msg.data)
+        if value < BATTERY_MIN_PLAUSIBLE_MV:
+            return
+        now = time.monotonic()
         with self.state_lock:
-            self.battery_mv = int(msg.data)
+            self.battery_samples.append((now, value))
+            while now - self.battery_samples[0][0] > BATTERY_FILTER_S:
+                self.battery_samples.popleft()
+            average = sum(sample[1] for sample in self.battery_samples) / len(self.battery_samples)
+            self.battery_value_mv = int(round(average))
+            self.battery_time = now
+            if average < MIN_MOTION_BATTERY_MV:
+                self.battery_locked = True
+            elif average >= MIN_MOTION_BATTERY_MV + BATTERY_RESUME_MARGIN_MV:
+                self.battery_locked = False
+            if average >= MIN_MOTION_BATTERY_MV:
+                self.battery_below_since = None
+            elif self.battery_below_since is None or average > self.battery_below_min + BATTERY_RISING_MV:
+                self.battery_below_since = now
+                self.battery_below_min = average
+            else:
+                self.battery_below_min = min(self.battery_below_min, average)
+
+    @property
+    def battery_mv(self):
+        """Voltaje en mV, o None si no hay una lectura reciente."""
+        if not self._fresh(self.battery_time, BATTERY_MAX_AGE_S):
+            return None
+        return self.battery_value_mv
+
+    def _battery_shutdown_in(self):
+        """Segundos para apagar la Jetson, o None si no toca. Sin lectura nunca apaga."""
+        if BATTERY_SHUTDOWN_S <= 0 or self.battery_below_since is None or self.battery_mv is None:
+            return None
+        return max(0, int(math.ceil(BATTERY_SHUTDOWN_S - (time.monotonic() - self.battery_below_since))))
+
+    @staticmethod
+    def _age_s(timestamp):
+        return None if timestamp <= 0 else round(time.monotonic() - timestamp, 1)
 
     def _on_depth(self, msg):
+        now = time.monotonic()
         try:
             if msg.encoding in ("16UC1", "mono16"):
                 image = np.frombuffer(msg.data, dtype=np.uint16).reshape(msg.height, msg.width)
@@ -316,7 +532,7 @@ class JetAutoBridge(Node):
                 return
             with self.state_lock:
                 self.depth = (image.copy(), scale)
-                self.depth_time = time.monotonic()
+                self.depth_time = now
         except Exception as exc:
             self.get_logger().warning("No se pudo leer profundidad: %s" % exc)
 
@@ -480,9 +696,10 @@ class JetAutoBridge(Node):
         self.stop("desarmado")
         return {"ok": True, "armed": False}
 
-    def _publish(self, linear=0.0, angular=0.0):
+    def _publish(self, linear=0.0, angular=0.0, lateral=0.0):
         msg = Twist()
         msg.linear.x = float(linear)
+        msg.linear.y = float(lateral)
         msg.angular.z = float(angular)
         self.cmd_pub.publish(msg)
 
@@ -491,6 +708,7 @@ class JetAutoBridge(Node):
             self.mission_cancel.set()
         with self.state_lock:
             self.stop_generation += 1
+        self.drive_wake.set()  # el trabajador de manejo sale ya, sin esperar su periodo
         for _ in range(5):
             self._publish()
             time.sleep(0.03)
@@ -566,7 +784,9 @@ class JetAutoBridge(Node):
                 "odom_ready": self._fresh(self.odom_time),
                 "motion_odom_ready": self._fresh(self.motion_odom_time),
                 "lidar_ready": self._fresh(self.scan_time),
+                "lidar_age_s": self._age_s(self.scan_time),
                 "camera_ready": self._fresh(self.rgb_time),
+                "camera_paused_for_mapping": self.camera_paused_for_mapping,
                 "camera_encoding": self.rgb_encoding,
                 "camera_size": None if self.rgb is None else [int(self.rgb.shape[1]), int(self.rgb.shape[0])],
                 "depth_ready": self._fresh(self.depth_time),
@@ -574,6 +794,14 @@ class JetAutoBridge(Node):
                 "point_cloud_points": len(self.cloud_voxels),
                 "map_ready": self._map_fresh(10.0),
                 "battery_raw": self.battery_mv,
+                "battery_ready": self.battery_mv is not None,
+                "battery_percent": battery_percent(self.battery_mv),
+                "battery_low": self.battery_mv is not None and battery_percent(self.battery_mv) <= BATTERY_LOW_PERCENT,
+                "battery_locked": self.battery_locked,
+                "battery_shutdown_in_s": self._battery_shutdown_in(),
+                "battery_empty_mv": BATTERY_EMPTY_MV,
+                "battery_full_mv": BATTERY_FULL_MV,
+                "battery_age_s": self._age_s(self.battery_time),
                 "front_clearance_m": self._nearest(1),
                 "rear_clearance_m": self._nearest(-1),
                 "surround_clearance_m": self._minimum_clearance(),
@@ -585,6 +813,10 @@ class JetAutoBridge(Node):
                 "route_active": self.route_active,
                 "drive_active": self.drive_active,
                 "drive_block": self.drive_block_reason,
+                "drive_max_mps": DRIVE_MAX_LINEAR_MPS,
+                "drive_rear_max_mps": DRIVE_REAR_MAX_MPS,
+                "camera_pan": self.camera_pan,
+                "camera_pan_limits": [CAMERA_PAN_MIN, CAMERA_PAN_MAX],
                 "nav_mode": nav.read_mode(NAV_MODE_FILE)["mode"],
             }
             if odom is not None:
@@ -615,14 +847,15 @@ class JetAutoBridge(Node):
                 raise RuntimeError("LIDAR no disponible o antiguo")
             if self.battery_mv is None:
                 raise RuntimeError("Lectura de batería no disponible")
-            if self.battery_mv < MIN_MOTION_BATTERY_MV:
-                raise RuntimeError("Batería demasiado baja para movimiento seguro")
+            if self.battery_locked:
+                raise RuntimeError("Batería en %.1f V o menos: recárgala para volver a moverte" % (MIN_MOTION_BATTERY_MV / 1000.0))
 
     def move(self, distance_m, speed_mps=0.10):
         distance_m = float(distance_m)
         if abs(distance_m) < 0.03 or abs(distance_m) > MAX_DISTANCE_M:
             raise ValueError("La distancia debe estar entre 0.03 y 2.0 m")
-        speed_mps = clamp(abs(float(speed_mps)), 0.05, 0.15)
+        speed_mps = clamp(abs(float(speed_mps)), 0.05, AUTO_MAX_MPS)
+        stop_distance = auto_stop_distance(speed_mps)
         direction = 1.0 if distance_m > 0 else -1.0
         with self.motion_lock:
             self._motion_precheck()
@@ -643,7 +876,7 @@ class JetAutoBridge(Node):
                     clearance = self._nearest(direction)
                     if clearance is None:
                         raise RuntimeError("Se perdió el LIDAR")
-                    if clearance < FRONT_HARD_STOP_M:
+                    if clearance < stop_distance:
                         raise RuntimeError("Obstáculo a %.2f m" % clearance)
                     with self.state_lock:
                         if not self._fresh(self.motion_odom_time):
@@ -722,15 +955,21 @@ class JetAutoBridge(Node):
                 self.stop(self.last_stop_reason, cancel_mission=False)
 
     # --- Conducción manual ----------------------------------------------------------
-    def _drive_block(self, linear, angular):
-        """Motivo para no obedecer la orden manual, o None. LiDAR siempre; mapa si lo hay."""
-        if abs(linear) >= 0.005:
-            clearance = self._nearest(1 if linear > 0 else -1)
+    def _drive_block(self, linear, angular, lateral=0.0):
+        """Motivo para no obedecer la orden manual, o None. LiDAR siempre; mapa si lo hay.
+
+        El LiDAR se revisa en la dirección real del movimiento, también de lado o en
+        diagonal.
+        """
+        speed = math.hypot(linear, lateral)
+        direction = drive_direction_deg(linear, lateral)
+        if speed >= 0.005:
+            clearance = self._sector_clearance(direction, DRIVE_SECTOR_HALF_DEG)
             if clearance is None:
                 return "Se perdió el LiDAR"
-            if clearance < FRONT_HARD_STOP_M:
+            if clearance < drive_stop_distance(direction, speed):
                 return "Obstáculo a %.0f cm" % (clearance * 100)
-        elif abs(angular) >= 0.01:
+        if abs(angular) >= 0.01:
             clearance = self._minimum_clearance()
             if clearance is None or clearance < TURN_HARD_STOP_M:
                 return "No hay espacio para girar"
@@ -741,38 +980,41 @@ class JetAutoBridge(Node):
             msg = self.map_msg
             fresh = self._map_fresh(10.0)
             cached_msg, grid = self.drive_grid
-        if msg is None or not fresh:
+        if msg is None or not fresh or speed < 0.005:
             return None
         if cached_msg is not msg:
             grid = nav.Grid.from_msg(msg)
             with self.state_lock:
                 self.drive_grid = (msg, grid)
         try:
-            x, y, yaw = self._map_pose()
+            x, y, yaw = self._map_pose(timeout_s=0.0)
         except RuntimeError:
             return None
         # Mientras se mapea con SLAM lo desconocido es justo lo que se explora;
         # con un mapa guardado sólo se puede ir por espacio libre conocido.
-        return nav.drive_block(grid, x, y, yaw, linear, allow_unknown=not self.static_map)
+        return nav.drive_block(grid, x, y, yaw + math.radians(direction), speed, allow_unknown=not self.static_map)
 
-    def drive(self, linear, angular):
-        linear, angular = float(linear), float(angular)
-        if not (math.isfinite(linear) and math.isfinite(angular)):
+    def drive(self, linear, angular, lateral=0.0, received_at=None):
+        linear, angular, lateral = float(linear), float(angular), float(lateral)
+        if not (math.isfinite(linear) and math.isfinite(angular) and math.isfinite(lateral)):
             raise ValueError("Velocidad inválida")
-        linear = clamp(linear, -DRIVE_MAX_LINEAR_MPS, DRIVE_MAX_LINEAR_MPS)
+        linear, lateral = limit_drive_speed(linear, lateral)
         angular = clamp(angular, -DRIVE_MAX_ANGULAR_RPS, DRIVE_MAX_ANGULAR_RPS)
         with self.state_lock:
             if self.route_active or self.exploration_active:
                 raise RuntimeError("Hay una ruta o exploración en curso")
         self._motion_precheck()
-        reason = self._drive_block(linear, angular)
+        reason = self._drive_block(linear, angular, lateral)
         with self.state_lock:
             self.drive_block_reason = reason
             if reason:
                 self.drive_until = 0.0
             else:
-                self.drive_cmd = (linear, angular)
-                self.drive_until = time.monotonic() + DRIVE_COMMAND_TTL_S
+                self.drive_cmd = (linear, angular, lateral)
+                now = time.monotonic()
+                self.drive_until = now + DRIVE_COMMAND_TTL_S
+                self.drive_received_at = received_at if received_at is not None else now
+                self.drive_seq += 1
             start_worker = not reason and not self.drive_active
         if reason:
             return {"ok": True, "moving": False, "blocked": reason}
@@ -782,12 +1024,16 @@ class JetAutoBridge(Node):
             with self.state_lock:
                 self.drive_active = True
             threading.Thread(target=self._drive_worker, daemon=True).start()
-        return {"ok": True, "moving": True, "blocked": None, "linear": linear, "angular": angular}
+        else:
+            self.drive_wake.set()
+        return {"ok": True, "moving": True, "blocked": None, "linear": linear, "angular": angular, "lateral": lateral}
 
     def _drive_worker(self):
         reason = "conducción manual terminada"
         with self.state_lock:
             generation = self.stop_generation
+        sent_linear = sent_angular = sent_lateral = 0.0
+        published_seq = None
         try:
             while True:
                 with self.state_lock:
@@ -796,16 +1042,25 @@ class JetAutoBridge(Node):
                         break
                     if time.monotonic() > self.drive_until:
                         break
-                    linear, angular = self.drive_cmd
+                    linear, angular, lateral = self.drive_cmd
+                    seq, received_at = self.drive_seq, self.drive_received_at
                 self._motion_precheck()
-                block = self._drive_block(linear, angular)
+                block = self._drive_block(linear, angular, lateral)
                 if block:
                     with self.state_lock:
                         self.drive_block_reason = block
                     reason = block
                     break
-                self._publish(linear, angular)
-                time.sleep(DRIVE_PERIOD_S)
+                sent_linear = ramp_toward(sent_linear, linear, DRIVE_LINEAR_ACCEL_MPS2 * DRIVE_PERIOD_S)
+                sent_angular = ramp_toward(sent_angular, angular, DRIVE_ANGULAR_ACCEL_RPS2 * DRIVE_PERIOD_S)
+                sent_lateral = ramp_toward(sent_lateral, lateral, DRIVE_LINEAR_ACCEL_MPS2 * DRIVE_PERIOD_S)
+                self._publish(sent_linear, sent_angular, sent_lateral)
+                if seq != published_seq:
+                    published_seq = seq
+                    self.drive_stats.append((time.monotonic() - received_at) * 1000.0)
+                # Duerme hasta el siguiente periodo o hasta que llegue otra orden.
+                self.drive_wake.wait(DRIVE_PERIOD_S)
+                self.drive_wake.clear()
         except Exception as exc:
             reason = str(exc)
             with self.state_lock:
@@ -816,6 +1071,83 @@ class JetAutoBridge(Node):
                 self.drive_until = 0.0
             self.motion_lock.release()
             self.stop(reason, cancel_mission=False)
+
+    def drive_latency(self):
+        """Percentiles (ms) de orden recibida -> /controller/cmd_vel y del manejo HTTP."""
+        def summary(values):
+            values = sorted(values)
+            if not values:
+                return {"n": 0}
+            pick = lambda q: round(values[min(len(values) - 1, int(q * (len(values) - 1) + 0.5))], 2)
+            return {"n": len(values), "p50": pick(0.50), "p95": pick(0.95), "max": round(values[-1], 2)}
+        return {
+            "ok": True,
+            "receive_to_publish_ms": summary(list(self.drive_stats)),
+            "http_handle_ms": summary(list(self.drive_handle_ms)),
+            "ttl_s": DRIVE_COMMAND_TTL_S,
+            "period_s": DRIVE_PERIOD_S,
+        }
+
+    def camera_pan_to(self, position):
+        """Mueve el motor de la cámara a una posición, sin saltos bruscos."""
+        position = float(position)
+        if not math.isfinite(position):
+            raise ValueError("Posición de cámara inválida")
+        if not self._is_armed():
+            raise RuntimeError("Movimiento bloqueado: el robot está desarmado")
+        target = int(clamp(position, CAMERA_PAN_MIN, CAMERA_PAN_MAX))
+        with self.state_lock:
+            if self.route_active or self.exploration_active:
+                raise RuntimeError("Hay una ruta o exploración en curso")
+            previous = self.camera_pan
+            self.camera_pan = target
+        duration = (CAMERA_PAN_FIRST_MOVE_S if previous is None
+                    else max(0.05, abs(target - previous) / CAMERA_PAN_RATE))
+        msg = ServosPosition()
+        msg.duration = float(duration)
+        servo = ServoPosition()
+        servo.id = CAMERA_SERVO_ID
+        servo.position = target
+        msg.position = [servo]
+        self.servo_pub.publish(msg)
+        return {"ok": True, "position": target}
+
+    def _require_camera_centered(self):
+        """Mapas y rutas suponen la cámara al frente: su orientación no se mide."""
+        with self.state_lock:
+            pan = self.camera_pan
+        if pan is not None and abs(pan - CAMERA_PAN_CENTER) > CAMERA_PAN_CENTERED:
+            raise RuntimeError("Centra la cámara antes de empezar")
+
+    def _set_depth_camera(self, enabled, timeout=3.0):
+        """Prende o apaga los flujos de la cámara Orbbec con sus servicios SetBool toggle_*.
+
+        Los nombres se buscan en el grafo (dependen del namespace del driver). Devuelve
+        los servicios cambiados; lanza RuntimeError si no hay ninguno o alguno falla.
+        """
+        names = sorted(
+            name for name, types in self.get_service_names_and_types()
+            if name.rsplit("/", 1)[-1] in CAMERA_TOGGLE_SERVICES and "std_srvs/srv/SetBool" in types
+        )
+        if not names:
+            raise RuntimeError("la cámara no ofrece servicios para apagarse")
+        if not hasattr(self, "camera_toggle_clients"):
+            self.camera_toggle_clients = {}
+        changed = []
+        for name in names:
+            client = self.camera_toggle_clients.get(name)
+            if client is None:
+                client = self.camera_toggle_clients[name] = self.create_client(SetBool, name)
+            if not client.wait_for_service(timeout_sec=timeout):
+                raise RuntimeError("%s no responde" % name)
+            future = client.call_async(SetBool.Request(data=bool(enabled)))
+            deadline = time.monotonic() + timeout
+            while not future.done() and time.monotonic() < deadline:
+                time.sleep(0.03)
+            if not future.done() or not future.result().success:
+                raise RuntimeError("%s no aceptó el cambio" % name)
+            changed.append(name)
+        return changed
 
     def _call_trigger(self, client, timeout=3.0):
         if not client.wait_for_service(timeout_sec=timeout):
@@ -912,7 +1244,7 @@ class JetAutoBridge(Node):
         with self.state_lock:
             battery_mv = self.battery_mv
         if battery_mv is None or battery_mv < MIN_INSPECTION_BATTERY_MV:
-            raise RuntimeError("Se requiere más de 10%% de batería (%.2f V) para iniciar la búsqueda" % (MIN_INSPECTION_BATTERY_MV / 1000.0))
+            raise RuntimeError("Se requiere más de %.2f V de batería para iniciar la búsqueda" % (MIN_INSPECTION_BATTERY_MV / 1000.0))
         self._motion_precheck()
 
         observations = []
@@ -968,7 +1300,7 @@ class JetAutoBridge(Node):
         with self.state_lock:
             battery_mv = self.battery_mv
         if battery_mv is None or battery_mv < MIN_INSPECTION_BATTERY_MV:
-            raise RuntimeError("Se requiere más de 10%% de batería (%.2f V) para iniciar la búsqueda" % (MIN_INSPECTION_BATTERY_MV / 1000.0))
+            raise RuntimeError("Se requiere más de %.2f V de batería para iniciar la búsqueda" % (MIN_INSPECTION_BATTERY_MV / 1000.0))
         self._motion_precheck()
 
         travelled = 0.0
@@ -1015,7 +1347,7 @@ class JetAutoBridge(Node):
         with self.state_lock:
             battery_mv = self.battery_mv
         if battery_mv is None or battery_mv < MIN_INSPECTION_BATTERY_MV:
-            raise RuntimeError("Se requiere más de 10%% de batería (%.2f V) para iniciar la inspección" % (MIN_INSPECTION_BATTERY_MV / 1000.0))
+            raise RuntimeError("Se requiere más de %.2f V de batería para iniciar la inspección" % (MIN_INSPECTION_BATTERY_MV / 1000.0))
         self._motion_precheck()
         observations = []
         for heading in (0, 90, 180, 270):
@@ -1030,10 +1362,15 @@ class JetAutoBridge(Node):
         saved["observations"] = observations
         return saved
 
-    def _map_pose(self):
+    def _map_pose(self, timeout_s=0.35):
+        """Pose en el mapa. timeout_s=0 no espera: sin localización falla al instante.
+
+        El manejo manual y /map/live usan 0: esperar 0.35 s por una transformación
+        que no existe (mapa cargado pero robot sin ubicar) frenaba cada orden.
+        """
         try:
             transform = self.tf_buffer.lookup_transform(
-                "map", "base_footprint", Time(), timeout=Duration(seconds=0.35)
+                "map", "base_footprint", Time(), timeout=Duration(seconds=timeout_s)
             )
         except TransformException as exc:
             raise RuntimeError("No está disponible la pose global map→base_footprint: %s" % exc)
@@ -1259,7 +1596,7 @@ class JetAutoBridge(Node):
             battery_mv = self.battery_mv
             armed_remaining = max(0.0, self.armed_until - time.monotonic())
         if battery_mv is None or battery_mv < MIN_INSPECTION_BATTERY_MV:
-            raise RuntimeError("Se requiere más de 10%% de batería (%.2f V) para iniciar el mapeo autónomo" % (MIN_INSPECTION_BATTERY_MV / 1000.0))
+            raise RuntimeError("Se requiere más de %.2f V de batería para iniciar el mapeo autónomo" % (MIN_INSPECTION_BATTERY_MV / 1000.0))
         self._motion_precheck()
         if self.route_active:
             raise RuntimeError("Hay una ruta en curso; detenla antes de explorar")
@@ -1275,16 +1612,26 @@ class JetAutoBridge(Node):
         else:
             self._reset_slam_session(force=bool(fresh))
 
+        # Antes de apagar la cámara o prender YOLO: si falla, nada queda a medias.
+        self._require_camera_centered()
         vision_active = False
         vision_warning = None
+        camera_paused = False
         try:
-            self._call_trigger(self.yolo_start, 4.0)
-            vision_active = True
+            if MAPPING_CAMERA_OFF:
+                self._set_depth_camera(False)
+                camera_paused = True
+                with self.state_lock:
+                    self.camera_paused_for_mapping = True
+                self.get_logger().info("Cámara de profundidad apagada mientras se mapea")
+            else:
+                self._call_trigger(self.yolo_start, 4.0)
+                vision_active = True
         except Exception as exc:
             # LiDAR exploration remains useful if semantic perception is
             # temporarily unavailable; report it explicitly in the package.
             vision_warning = str(exc)
-            self.get_logger().warning("YOLO no disponible para SLAM 2: %s" % exc)
+            self.get_logger().warning("YOLO o cámara no disponibles para SLAM 2: %s" % exc)
 
         self.mission_cancel.clear()
         with self.state_lock:
@@ -1318,12 +1665,20 @@ class JetAutoBridge(Node):
                     interrupted = True
                     finish_reason = "cancelado por una orden de paro"
                     break
+                # Al 10 % (voltaje promediado, curva LiPo 12.59–10.8 V) se termina el mapeo
+                # y se guarda lo escaneado, antes de que la batería bloquee el movimiento.
+                with self.state_lock:
+                    current_battery = self.battery_mv
+                if current_battery is not None and battery_percent(current_battery) <= EXPLORE_STOP_BATTERY_PERCENT:
+                    interrupted = True
+                    finish_reason = "batería baja (%d %%): se guardó el mapa con lo escaneado" % EXPLORE_STOP_BATTERY_PERCENT
+                    break
                 self._motion_precheck()
                 with self.state_lock:
                     current_battery = self.battery_mv
                 if current_battery is None or current_battery < MIN_INSPECTION_BATTERY_MV:
                     interrupted = True
-                    finish_reason = "batería en 10%% o menos (umbral %.2f V)" % (MIN_INSPECTION_BATTERY_MV / 1000.0)
+                    finish_reason = "batería en %.2f V o menos" % (MIN_INSPECTION_BATTERY_MV / 1000.0)
                     break
 
                 robot_x, robot_y, robot_yaw = self._map_pose()
@@ -1409,7 +1764,7 @@ class JetAutoBridge(Node):
                 segment = min(
                     segment_limit,
                     max_distance_m - travelled,
-                    max(0.03, front - FRONT_HARD_STOP_M),
+                    max(0.03, front - auto_stop_distance(segment_speed)),
                 )
                 if segment < 0.03 or max_distance_m - travelled < 0.03:
                     finish_reason = "límite de distancia de seguridad alcanzado"
@@ -1443,6 +1798,14 @@ class JetAutoBridge(Node):
                 except Exception as exc:
                     if not vision_warning:
                         vision_warning = "No se pudo detener YOLO: %s" % exc
+            if camera_paused:
+                try:
+                    self._set_depth_camera(True)
+                except Exception as exc:
+                    vision_warning = "No se pudo volver a prender la cámara: %s" % exc
+                    self.get_logger().warning(vision_warning)
+                with self.state_lock:
+                    self.camera_paused_for_mapping = False
             self.get_logger().info(
                 "Exploración finalizada: %s; %.2f m; %d segmentos; %d giros"
                 % (finish_reason, travelled, segments, turns)
@@ -1724,6 +2087,7 @@ class JetAutoBridge(Node):
         first = legs[0]["waypoints"][0]
         if math.hypot(first[0] - x, first[1] - y) > ROUTE_START_MAX_M:
             raise RuntimeError("El robot está a más de %.0f cm del inicio de la ruta" % (ROUTE_START_MAX_M * 100))
+        self._require_camera_centered()
         with self.state_lock:
             if self.route_active or self.exploration_active:
                 raise RuntimeError("Ya hay una ruta o exploración en curso")
@@ -1826,7 +2190,7 @@ class JetAutoBridge(Node):
             if action == "turn":
                 self.turn(value, speed_rps=EXPLORE_TURN_SPEED_RPS)
                 continue
-            segment = min(value, max(0.0, front - FRONT_HARD_STOP_M))
+            segment = min(value, max(0.0, front - auto_stop_distance(ROUTE_SPEED_MPS)))
             if segment < 0.03:
                 blocked += 1
                 time.sleep(1.0)
@@ -1972,7 +2336,7 @@ class JetAutoBridge(Node):
             "robot": None,
         }
         try:
-            x, y, yaw = self._map_pose()
+            x, y, yaw = self._map_pose(timeout_s=0.0)
             result["robot"] = {"x_m": round(x, 3), "y_m": round(y, 3), "yaw_rad": round(yaw, 3)}
         except RuntimeError:
             pass
@@ -2171,8 +2535,21 @@ BRIDGE = None
 
 
 class ApiHandler(BaseHTTPRequestHandler):
+    # HTTP/1.1: la app (pap-kids) reutiliza una sola conexión para las órdenes de
+    # manejo en vez de abrir una por orden. Todas las respuestas llevan Content-Length.
+    protocol_version = "HTTP/1.1"
+    timeout = 60  # una conexión inactiva se cierra sola
+
+    def setup(self):
+        super().setup()
+        self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
     def log_message(self, fmt, *args):
-        BRIDGE.get_logger().info("HTTP " + (fmt % args))
+        # Una línea por orden de manejo (20 por segundo) sólo gasta CPU y disco.
+        line = fmt % args
+        if "POST /drive " in line or "GET /status " in line or "GET /camera.jpg " in line:
+            return
+        BRIDGE.get_logger().info("HTTP " + line)
 
     def _send(self, code, payload):
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -2199,6 +2576,8 @@ class ApiHandler(BaseHTTPRequestHandler):
             self._send(200, {"ok": True, "service": "pap-jetauto-bridge"})
         elif self.path == "/status":
             self._send(200, BRIDGE.status())
+        elif self.path == "/drive/latency":
+            self._send(200, BRIDGE.drive_latency())
         elif self.path == "/see":
             try:
                 self._send(200, BRIDGE.see())
@@ -2245,6 +2624,7 @@ class ApiHandler(BaseHTTPRequestHandler):
             self._send(404, {"ok": False, "error": "Ruta inexistente"})
 
     def do_POST(self):
+        received_at = time.monotonic()
         try:
             body = self._body()
             if self.path == "/stop":
@@ -2258,7 +2638,11 @@ class ApiHandler(BaseHTTPRequestHandler):
             elif self.path == "/turn":
                 result = BRIDGE.turn(body["degrees"], body.get("speed_rps", 0.35))
             elif self.path == "/drive":
-                result = BRIDGE.drive(body["linear_mps"], body["angular_rps"])
+                result = BRIDGE.drive(body["linear_mps"], body["angular_rps"], body.get("lateral_mps", 0.0),
+                                      received_at=received_at)
+                BRIDGE.drive_handle_ms.append((time.monotonic() - received_at) * 1000.0)
+            elif self.path == "/camera/pan":
+                result = BRIDGE.camera_pan_to(body["position"])
             elif self.path == "/map/save":
                 result = BRIDGE.save_map(body.get("name"))
             elif self.path == "/inspect/local":

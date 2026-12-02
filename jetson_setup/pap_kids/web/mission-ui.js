@@ -539,7 +539,7 @@ function renderRealChecks() {
   const values = {
     adult: adultOk,
     confirm: $("adult-confirm").checked,
-    battery: server.battery ?? (status.battery_raw != null && status.battery_raw >= (status.minimum_battery_mv || 10230)),
+    battery: server.battery ?? (status.battery_raw != null && status.battery_raw >= (status.minimum_battery_mv || 10800) && !status.battery_locked),
     lidar: server.lidar ?? !!status.lidar_ready,
     odom: server.odom ?? !!status.odom_ready,
     map: server.map ?? !!status.map_ready,

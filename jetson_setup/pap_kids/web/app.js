@@ -11,6 +11,7 @@ const POLL_MAP_IDLE_MS = 3000;   // mapa en pestañas que no lo muestran
 const MAP_TIMEOUT_MS = 4000;
 const POLL_CAMERA_MS = 1000;
 const STATUS_MISSES_OFFLINE = 3; // fallos seguidos antes de decir "sin conexión"
+const POLL_OFFLINE_MAX_MS = 5000; // sin robot se pregunta cada vez menos seguido
 const TRAIL_MAX = 400;
 const AREA_BAR_MAX_M2 = 60;
 
@@ -63,43 +64,86 @@ document.querySelectorAll(".tab").forEach((tab) => {
 $("stop").addEventListener("click", async () => {
   if (typeof onEmergencyStop === "function") onEmergencyStop();
   try {
-    await api("/api/stop", { method: "POST" });
+    await robotStop();
     toast("✋ ¡El robot se detuvo!");
   } catch (e) {
-    toast("No pude hablar con el robot. Usa el interruptor físico.");
+    toast("⚠️ No pude confirmar el paro. Usa el interruptor físico.");
   }
 });
 
 // --- Estado -----------------------------------------------------------------
 function batteryPercent(status) {
   if (status.battery_raw == null) return null;
-  const empty = 10000, full = 12300;
+  if (status.battery_percent != null) return status.battery_percent;
+  const empty = 10800, full = 12590;  // sólo si el puente no manda battery_percent (curva LiPo)
   return Math.max(0, Math.min(100, Math.round((status.battery_raw - empty) * 100 / (full - empty))));
 }
 
+// Sólo se muestran datos que el robot acaba de medir: sin lectura se dice que no
+// hay, nunca se conserva el último valor. En la demo se avisa que son simulados.
+function vitalsText(status) {
+  if (!status) return { battery: "Desconocida", batteryOk: false, lidar: "Desconocido", lidarOk: false };
+  const pct = batteryPercent(status);
+  const tag = status.demo ? " (demo)" : "";
+  return {
+    battery: pct == null ? "Sin señal" : status.battery_locked ? "0 %: recárgala" : pct + " %" + tag,
+    batteryOk: pct != null && !status.battery_low && !status.battery_locked,
+    lidar: status.lidar_ready ? (status.demo ? "Simulado" : "Leyendo") : "Sin señal",
+    lidarOk: !!status.lidar_ready,
+  };
+}
+
+function renderVitals(status) {
+  const v = vitalsText(status);
+  $("battery").textContent = v.battery;
+  $("battery-pill").classList.toggle("pill-bad", !v.batteryOk);
+  $("lidar").textContent = v.lidar;
+  $("lidar-pill").classList.toggle("pill-bad", !v.lidarOk);
+  const front = status && status.front_clearance_m;
+  $("front").textContent = front == null ? "-- cm" : Math.round(front * 100) + " cm";
+}
+
+function connectionText(status) {
+  if (status.demo) return "Robot simulado (demo)";
+  const missing = [];
+  if (!status.lidar_ready) missing.push("LiDAR");
+  if (status.battery_raw == null) missing.push("batería");
+  if (status.battery_shutdown_in_s != null) return "⚠️ Batería vacía: el robot se apaga en " + status.battery_shutdown_in_s + " s. Conecta el cargador.";
+  if (status.battery_locked) return "Batería vacía: recárgala para volver a moverte";
+  return missing.length ? "Robot conectado, sin señal de " + missing.join(" ni ") : "Robot conectado";
+}
+
 let statusMisses = 0;
+let lowBatteryWarned = false;
 async function pollStatus() {
   try {
     const status = await api("/api/status", { timeoutMs: STATUS_TIMEOUT_MS });
     statusMisses = 0;
+    robotLink.lost = false;
     state.status = status;
-    const conn = $("connection");
-    conn.textContent = status.demo ? "Robot simulado (demo)"
-      : status.lidar_ready ? "Robot conectado" : "Robot conectado, LiDAR apagado";
-    conn.className = "connection ok";
-    const pct = batteryPercent(status);
-    $("battery").textContent = pct == null ? "--" : pct + " %";
-    const front = status.front_clearance_m;
-    $("front").textContent = front == null ? "-- cm" : Math.round(front * 100) + " cm";
+    $("connection").textContent = connectionText(status);
+    $("connection").className = "connection " + (status.demo || (status.lidar_ready && status.battery_raw != null && !status.battery_low) ? "ok" : "warn");
+    renderVitals(status);
+    if (status.battery_low && !lowBatteryWarned) toast("🔋 Batería baja: carga pronto el robot.");
+    lowBatteryWarned = !!status.battery_low;
   } catch (e) {
     // Un tropiezo de la Wi-Fi no es perder al robot: se avisa tras varios seguidos.
     statusMisses += 1;
     if (statusMisses < STATUS_MISSES_OFFLINE) return;
     state.status = null;
+    // Sólo se "pierde" un robot que sí se encontró; mientras se busca (p. ej. desde
+    // robomesha.site, donde /api/status da 404) se deja terminar la búsqueda y caer a la demo.
+    robotLink.lost = robotLink.mode === "robot" || robotLink.mode === "server-demo";
     if (typeof onConnectionLost === "function") onConnectionLost();
-    $("connection").textContent = "Sin conexión con el robot";
+    $("connection").textContent = e.status ? "La app responde, pero el robot no" : "Sin conexión con el robot";
     $("connection").className = "connection bad";
+    renderVitals(null);
   }
+}
+
+function statusDelay() {
+  if (statusMisses < STATUS_MISSES_OFFLINE) return POLL_STATUS_MS;
+  return Math.min(POLL_OFFLINE_MAX_MS, POLL_STATUS_MS * 2 ** (statusMisses - STATUS_MISSES_OFFLINE + 1));
 }
 
 // --- Mapa -------------------------------------------------------------------
@@ -624,7 +668,7 @@ async function init() {
   robotLink.listeners.push(renderConnection);
   startAutoConnect();
   setupConnectionPanel();
-  repeat(pollStatus, () => POLL_STATUS_MS);
+  repeat(pollStatus, statusDelay);
   repeat(pollExplore, () => POLL_STATUS_MS * 2);
   repeat(pollMap, () => (mapShownNow() ? POLL_MAP_MS : POLL_MAP_IDLE_MS));
   setInterval(pollCamera, POLL_CAMERA_MS);

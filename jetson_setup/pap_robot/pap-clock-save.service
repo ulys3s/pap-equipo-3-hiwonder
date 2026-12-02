@@ -1,0 +1,6 @@
+[Unit]
+Description=PAP: guarda la hora actual
+
+[Service]
+Type=oneshot
+ExecStart=/opt/pap-robot/pap-clock-floor.sh save

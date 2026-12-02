@@ -62,8 +62,8 @@ async function setNavMode(mode, map, onWait) {
   return nav;
 }
 
-async function postJson(path, body) {
-  return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+async function postJson(path, body, options = {}) {
+  return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...options });
 }
 
 // --- Mapas guardados -----------------------------------------------------------
@@ -394,7 +394,7 @@ $("nav-load").addEventListener("click", () => adultAction("Cargar el mapa", asyn
 
 $("nav-slam").addEventListener("click", () => adultAction("Volver a mapear", async () => {
   rui.nav = await setNavMode("slam", null, () => routeFeedback("⏳ Volviendo a mapear…"));
-  routeFeedback("El robot volvió a mapear con SLAM.");
+  routeFeedback("El robot ya no usa el mapa guardado.");
 }));
 
 function placeRobot(place) {
@@ -426,7 +426,7 @@ async function sendPendingPlace() {
     }
     await postJson("/api/nav/initial_pose", { token: mui.adultToken, x_m: place.x, y_m: place.y, yaw_rad: place.yaw });
     rui.pendingPlace = null;
-    routeFeedback("📍 Le dije al robot dónde está. AMCL ajusta la posición con el LiDAR.", "good");
+    routeFeedback("📍 Listo: el robot sabe dónde está. Ahora dibuja el camino.", "good");
     toast("📍 Ubicación enviada al robot");
     setTimeout(pollNav, 800);
   });
@@ -526,13 +526,13 @@ function routeChecks() {
   const pose = currentPose();
   const nearStart = pose && rui.route.length ? Math.hypot(pose.x - rui.route[0][0], pose.y - rui.route[0][1]) <= 0.6 : false;
   return [
-    ["Mapa cargado en el robot", nav.mode === "localization" && nav.map === rui.selected],
-    ["Robot ubicado en el mapa", !!(nav.localized && nav.map === rui.selected)],
-    ["Ruta válida", rui.route.length > 1 && !rui.problem],
-    ["La ruta empieza en el robot (≤ 60 cm)", nearStart],
-    ["LiDAR y batería listos", !!status.lidar_ready && status.battery_raw != null && status.battery_raw >= (status.minimum_battery_mv || 10230)],
-    ["PIN de adulto", adultTokenValid()],
-    ["Adulto confirmó", $("route-confirm").checked],
+    ["Paso 1: mapa cargado en el robot", nav.mode === "localization" && nav.map === rui.selected],
+    ["Marcaste dónde está el robot", !!(nav.localized && nav.map === rui.selected)],
+    ["Paso 2: camino dibujado", rui.route.length > 1 && !rui.problem],
+    ["El camino empieza junto al robot", nearStart],
+    ["Sensor de distancia y batería listos", !!status.lidar_ready && status.battery_raw != null && status.battery_raw >= (status.minimum_battery_mv || 10800) && !status.battery_locked],
+    ["Modo adulto: toca 🔒 Adulto arriba", adultTokenValid()],
+    ["Marca “Estoy junto al robot”", $("route-confirm").checked],
   ];
 }
 
@@ -586,12 +586,12 @@ function renderNav() {
     modeChip.textContent = "📍 Mapa cargado: " + (nav.map || "?");
   } else {
     modeChip.className = "chip chip-edit";
-    modeChip.textContent = "🧭 Mapeando (SLAM)";
+    modeChip.textContent = "🗺️ Sin mapa cargado";
   }
   const loc = $("nav-loc-chip");
   const ok = nav.mode === "localization" && nav.localized;
   loc.className = "chip " + (ok ? "chip-ready" : "chip-stop");
-  loc.textContent = ok ? "✅ Robot ubicado" : "❓ Robot sin ubicar";
+  loc.textContent = ok ? "✅ El robot sabe dónde está" : "❓ Falta marcar dónde está el robot";
 }
 
 function renderRoutes() {

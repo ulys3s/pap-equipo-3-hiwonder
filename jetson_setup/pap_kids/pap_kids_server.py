@@ -19,12 +19,14 @@ import unicodedata
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zlib
 import base64
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import ask_ai
+import drive_socket
 import mission_rules
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")
@@ -150,7 +152,7 @@ class DemoRobot:
             "camera_ready": True,
             "map_ready": True,
             "battery_raw": int(11800 - (t % 600)),
-            "minimum_battery_mv": 10230,
+            "minimum_battery_mv": 10800,
             "front_clearance_m": round(0.6 + 0.5 * abs(math.sin(t / 5)), 2),
             "rear_clearance_m": round(1.2 + 0.3 * math.cos(t / 7), 2),
             "pose": {"x_m": round(x, 3), "y_m": round(y, 3), "yaw_deg": round(math.degrees(yaw) % 360, 1)},
@@ -248,7 +250,11 @@ class DemoRobot:
                 "travelled_m": 0.0, "index": 0, "total": 0,
                 "elapsed_s": round(time.monotonic() - self.route[1], 1) if self.route else None}
 
-    def drive(self, linear, angular):
+    def camera_pan(self, position):
+        self.camera_position = int(max(100, min(900, position)))
+        return {"ok": True, "demo": True, "position": self.camera_position}
+
+    def drive(self, linear, angular, lateral=0.0):
         """Conducción manual simulada: avanza un paso corto si el mapa lo permite."""
         if self.route is not None:
             raise RuntimeError("Hay una ruta en curso")
@@ -256,21 +262,21 @@ class DemoRobot:
             self.fixed_pose = self.pose()
         x, y, yaw = self.fixed_pose
         dt = 0.15
-        yaw += max(-0.6, min(0.6, angular)) * dt
-        linear = max(-0.15, min(0.15, linear))
-        if abs(linear) >= 0.005:
-            sign = 1.0 if linear > 0 else -1.0
+        yaw += max(-1.0, min(1.0, angular)) * dt
+        speed = min(0.45, math.hypot(linear, lateral))
+        heading = yaw + math.atan2(lateral, linear)
+        if speed >= 0.005:
             for step in range(1, 7):
-                for lateral in (-0.13, 0.0, 0.13):
-                    px = x + sign * step * 0.05 * math.cos(yaw) - lateral * math.sin(yaw)
-                    py = y + sign * step * 0.05 * math.sin(yaw) + lateral * math.cos(yaw)
+                for offset in (-0.13, 0.0, 0.13):
+                    px = x + step * 0.05 * math.cos(heading) - offset * math.sin(heading)
+                    py = y + step * 0.05 * math.sin(heading) + offset * math.cos(heading)
                     i, j = int(py / self.RESOLUTION), int(px / self.RESOLUTION)
                     if not (0 <= i < self.SIZE and 0 <= j < self.SIZE) or self.truth[i][j] == 0:
                         self.fixed_pose = (x, y, yaw)
                         return {"ok": True, "demo": True, "moving": False,
                                 "blocked": "Hay una pared u obstáculo en el mapa"}
-            x += linear * dt * math.cos(yaw)
-            y += linear * dt * math.sin(yaw)
+            x += speed * dt * math.cos(heading)
+            y += speed * dt * math.sin(heading)
         self.fixed_pose = (x, y, yaw)
         return {"ok": True, "demo": True, "moving": True, "blocked": None}
 
@@ -320,8 +326,12 @@ class DemoRobot:
 REAL_MISSIONS_ENABLED = os.environ.get("PAP_KIDS_REAL_MISSIONS", "1").strip().lower() not in ("0", "false", "no")
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 # Mapeo automático desde la app: duraciones fijas y distancia tope del puente.
-EXPLORE_DURATIONS_S = (120, 300, 600)
-EXPLORE_MAX_DISTANCE_M = 25.0
+EXPLORE_DURATIONS_S = (120, 300, 600, 900, 1200, 1800)  # 2 a 30 min
+
+
+def explore_max_distance_m(duration_s):
+    """Tope de recorrido del mapeo: 25 m cada 5 min (nunca menos de 25 m)."""
+    return max(25.0, duration_s / 12.0)
 MAP_LABEL_MAX = 40
 
 
@@ -337,6 +347,10 @@ MAX_BODY_BYTES = 65536
 
 class KidsHandler(BaseHTTPRequestHandler):
     server_version = "PAPKids/1.0"
+    # HTTP/1.1: el celular reutiliza conexiones para estado, cámara y paro en vez de
+    # abrir una por petición. Todas las respuestas llevan Content-Length.
+    protocol_version = "HTTP/1.1"
+    timeout = 60
     demo = None
     see_limiter = RateLimiter(SEE_MIN_INTERVAL_S)
     adult = mission_rules.AdultGate(None)
@@ -475,7 +489,7 @@ class KidsHandler(BaseHTTPRequestHandler):
             except Exception:
                 status = {}
             payload = {
-                "model": ASK_MODEL, "stream": False, "think": False, "keep_alive": "10m",
+                "model": ASK_MODEL, "stream": False, "think": False, "keep_alive": "1m",
                 "options": {"num_predict": 160, "temperature": 0.6},
                 "messages": ask_ai.build_messages(question, ask_ai.clean_history(body.get("history")), objects, status),
             }
@@ -532,7 +546,7 @@ class KidsHandler(BaseHTTPRequestHandler):
         except Exception:
             explore = {}
         battery = status.get("battery_raw")
-        minimum = status.get("minimum_battery_mv", 10230)
+        minimum = status.get("minimum_battery_mv", 10800)
         return [
             # El robot queda armado desde que enciende (PAP_AUTO_ARM_ON_BOOT=1); el puente
             # sigue rechazando movimiento si alguien lo desarma, pero la app ya no lo pregunta.
@@ -714,7 +728,7 @@ class KidsHandler(BaseHTTPRequestHandler):
                 return self._send(400, {"ok": False, "error": "Escribe un nombre para el mapa (letras o números)."})
             if robot:
                 return self._send(409, {"ok": False, "error": "Robot simulado: el mapeo automático sólo corre en el robot."})
-            payload = {"duration_s": duration, "max_distance_m": EXPLORE_MAX_DISTANCE_M, "fresh": body.get("fresh", True)}
+            payload = {"duration_s": duration, "max_distance_m": explore_max_distance_m(duration), "fresh": body.get("fresh", True)}
             if name:
                 payload["name"] = name
             return self._bridge_post("/explore/start", payload, 30.0)
@@ -727,13 +741,21 @@ class KidsHandler(BaseHTTPRequestHandler):
                 return self._send(409, {"ok": False, "error": "Robot simulado: no hay mapa real que guardar."})
             return self._bridge_post("/map/save", {"name": name} if name else {}, 30.0)
         if path == "/api/drive":
-            error = only("linear_mps", "angular_rps")
-            values = [body.get("linear_mps"), body.get("angular_rps")]
+            error = only("linear_mps", "angular_rps", "lateral_mps")
+            values = [body.get("linear_mps"), body.get("angular_rps"), body.get("lateral_mps", 0.0)]
             if error or not all(mission_rules._is_number(v) for v in values):
                 return self._send(400, {"ok": False, "error": error or "Velocidad inválida"})
             if robot:
                 return self._demo_call(robot.drive, *values)
-            return self._bridge_post("/drive", {"linear_mps": values[0], "angular_rps": values[1]}, 2.0)
+            return self._bridge_post("/drive", {"linear_mps": values[0], "angular_rps": values[1],
+                                                "lateral_mps": values[2]}, 2.0)
+        if path == "/api/camera/pan":
+            error = only("position")
+            if error or not mission_rules._is_number(body.get("position")):
+                return self._send(400, {"ok": False, "error": error or "Posición inválida"})
+            if robot:
+                return self._demo_call(robot.camera_pan, body["position"])
+            return self._bridge_post("/camera/pan", {"position": body["position"]}, 2.0)
         if path == "/api/route/run":
             error = only("confirm", "points")
             if error:
@@ -762,8 +784,27 @@ class KidsHandler(BaseHTTPRequestHandler):
         except (urllib.error.URLError, OSError) as exc:
             return self._send(502, {"ok": False, "error": "La API del robot no responde: %s" % exc})
 
+    def _drive_link(self):
+        if self.demo is not None:
+            return drive_socket.DemoLink(self.demo)
+        parsed = urllib.parse.urlsplit(BRIDGE_URL)
+        return drive_socket.BridgeLink(parsed.hostname or "127.0.0.1", parsed.port or 80)
+
+    def _drive_latency(self):
+        report = drive_socket.latency_report()
+        if self.demo is None:
+            try:
+                report["bridge"] = self._bridge_get("/drive/latency", timeout=2.0)
+            except (urllib.error.URLError, OSError, ValueError) as exc:
+                report["bridge"] = {"ok": False, "error": str(exc)}
+        return self._send(200, dict(report, ok=True))
+
     def _route(self, method):
         path = self.path.split("?", 1)[0]
+        if path == "/api/drive/ws" and method == "GET":
+            return drive_socket.serve(self, self.adult.check, self._drive_link())
+        if path == "/api/drive/latency" and method == "GET":
+            return self._drive_latency()
         if path in PROXY_ROUTES:
             return self._proxy(method, path)
         if path == "/api/ask":
@@ -772,7 +813,7 @@ class KidsHandler(BaseHTTPRequestHandler):
                     "/api/adult/unlock", "/api/adult/lock"):
             return self._mission(method, path)
         if (path in ("/api/maps", "/api/nav/status", "/api/route/status", "/api/nav/mode",
-                     "/api/nav/initial_pose", "/api/route/run", "/api/route/heartbeat", "/api/drive",
+                     "/api/nav/initial_pose", "/api/route/run", "/api/route/heartbeat", "/api/drive", "/api/camera/pan",
                      "/api/explore/start", "/api/map/save")
                 or path.startswith("/api/maps/") or path.startswith("/api/routes/")):
             return self._nav(method, path)
@@ -793,6 +834,7 @@ class KidsHandler(BaseHTTPRequestHandler):
         except ValueError:
             length = 0
         if length > MAX_BODY_BYTES:
+            self.close_connection = True  # el cuerpo sin leer no puede quedar en la conexión
             return self._send(413, {"ok": False, "error": "Solicitud demasiado grande."})
         self.body = self.rfile.read(length) if length > 0 else b""
         self._route("POST")

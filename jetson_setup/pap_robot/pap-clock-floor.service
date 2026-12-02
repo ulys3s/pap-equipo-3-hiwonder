@@ -1,0 +1,14 @@
+[Unit]
+Description=PAP: evita que el RTC sin pila regrese el reloj a 1970 al arrancar
+After=systemd-timesyncd.service
+Before=cron.service anacron.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/pap-robot/pap-clock-floor.sh
+ExecStop=/opt/pap-robot/pap-clock-floor.sh save
+TimeoutStartSec=40
+
+[Install]
+WantedBy=multi-user.target

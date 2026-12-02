@@ -64,7 +64,7 @@ No se concedieron permisos `sudo` al bot.
 La orden `inspección` ejecuta una inspección **local** de cuatro orientaciones,
 vuelve al rumbo inicial, consulta YOLO y guarda el mapa. No equivale todavía a
 explorar autónomamente todo un cuarto. Exige armado presencial, LIDAR y
-odometría recientes, 20 cm libres alrededor y más de 10 % de batería estimada.
+odometría recientes, 20 cm libres alrededor y más de 10.8 V de batería.
 `/stop`, `alto`
 o `detente` pueden cancelarla.
 
@@ -76,9 +76,42 @@ puede abrirse con MeshLab o CloudCompare.
 ## Batería
 
 HiWonder especifica una batería de 11.1 V/6000 mAh, aproximadamente 12.3 V al
-terminar la carga y alarma debajo de 10 V. El porcentaje mostrado es una
-estimación lineal entre 10.0 y 12.3 V; bajo carga puede variar y no sustituye un
-medidor de estado de carga.
+terminar la carga y alarma debajo de 10 V. El equipo definió 12.59 V como 100 % y
+10.8 V (3.6 V por celda) como 0 % (`PAP_BATTERY_FULL_MV`, `PAP_BATTERY_EMPTY_MV`). El
+porcentaje sigue una curva típica de descarga LiPo 3S con el voltaje promediado 5 s
+(11.5 V ≈ 46 %, 11.12 V ≈ 10 %); no sustituye un medidor de estado de carga. Por
+debajo de 10.8 V se bloquea el movimiento hasta recuperar 11.0 V. Al 10 % el mapeo
+automático termina y guarda el mapa. Si sigue por debajo durante 2 minutos (`PAP_BATTERY_SHUTDOWN_S`, 0 lo
+desactiva), `pap-battery-guard` apaga la Jetson de forma ordenada; hay que encenderla
+a mano. Si el voltaje sube, la cuenta vuelve a empezar. Sin lectura de batería nunca
+se apaga.
+
+## Consumo
+
+En reposo el robot gasta unos 11 W en total; la Jetson (`VDD_IN`) unos 6.7 W con todo
+encendido. Ollama, OpenClaw y `pap-voice` están apagados (`pap-telegram` ya no pide
+Ollama). Medido el 2026-11-17 en las mismas condiciones:
+
+| Cambio | Jetson (VDD_IN) | Latencia orden → `cmd_vel` p50 / p95 / máx. |
+|---|---|---|
+| Modo 15 W, cámara encendida | 6.7 W | 11 / 24 / 31 ms |
+| Modo 7 W (4 núcleos a 960 MHz, CPU al 76 %) | 6.2 W | 9 / 39 / 52 ms |
+| 15 W con la cámara de profundidad apagada | 5.4 W | — |
+
+El modo de 7 W ahorra sólo ~0.5 W y empeora los peores casos, así que la Jetson queda en
+15 W. Lo que sí rinde es apagar la cámara: mientras mapea se apagan la cámara de
+profundidad (`/depth_cam/toggle_depth` y `toggle_color`) y YOLO, y vuelven al terminar
+(`PAP_MAPPING_CAMERA_OFF=0` los deja encendidos).
+
+## LiDAR y SLAM
+
+Slamtec A1 a 13.1 Hz, 1080 lecturas por vuelta (0.33°), de 0.15 a 12 m. Detrás del robot
+no hay lecturas en ~140° (el cuerpo queda a menos de 15 cm, bajo el rango mínimo); el
+filtro de HiWonder recorta `/scan` a ±90°, y entre 90° y 105° sólo quedan rebotes del
+propio robot a 0.25–0.3 m, así que se deja como está. `slam_pap.yaml`: alcance 12 m,
+mapa cada 1 s, un escaneo cada 10 cm o 11° (antes 15 cm/17°). El mapeo va a 12/20/25
+cm/s con tramos de 10/35/60 cm y giros a 0.5 rad/s; el paro al frente es 0.25 m +
+reacción + frenado (30 cm a 12 cm/s, 38 cm a 25 cm/s).
 
 ## Cámara
 
